@@ -17,6 +17,10 @@ namespace TopSpeed.Updater
                     options.EnableLog = true;
                 else if (key == "--finalize")
                     options.Finalize = true;
+                else if (key == "--no-restart")
+                    options.NoRestart = true;
+                else if (key == "--start-service")
+                    options.StartService = true;
                 else
                 {
                     if (++i >= args.Length)
@@ -87,6 +91,10 @@ namespace TopSpeed.Updater
                     args.Add(options.WorkerProcessId.ToString(CultureInfo.InvariantCulture));
                 }
             }
+            if (options.NoRestart)
+                args.Add("--no-restart");
+            if (options.StartService)
+                args.Add("--start-service");
             if (options.EnableLog)
                 args.Add("--log");
             return args;

@@ -8,7 +8,7 @@ namespace TopSpeed.Server.Updates
 {
     internal sealed class ServerUpdateConfig
     {
-        private const string RepoOwner = "diamondStar35";
+        private const string RepoOwner = "valiant8086";
         private const string RepoName = "top_speed";
         public const string LegacyUpdaterEntryName = "Updater";
         public const string AutoRuntimeAssetTag = "auto";

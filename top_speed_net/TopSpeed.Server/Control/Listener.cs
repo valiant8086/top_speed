@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using TopSpeed.Localization;
@@ -253,6 +254,7 @@ namespace TopSpeed.Server.Control
         /// the current instance, a replacement is made, so the name never disappears and a
         /// further copy always finds something to connect to and be answered by.
         /// </summary>
+        [SupportedOSPlatform("windows")]
         private Stream? AwaitPipeClient()
         {
             var listening = _pipe;

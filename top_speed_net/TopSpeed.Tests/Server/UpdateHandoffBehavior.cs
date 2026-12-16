@@ -16,15 +16,31 @@ namespace TopSpeed.Tests.Server
     [Trait("Category", "Behavior")]
     public class UpdateHandoffBehavior
     {
-        private static string Script(string root = "/home/me/ts server")
+        private static string Script(string root = "/home/me/ts server", string skip = "")
         {
             return UpdateHandoff.BuildScript(
                 root,
-                root + "/Updater",
+                root + "/TopSpeedUpdater",
                 root + "/update.zip",
                 "TopSpeed.Server",
-                "Updater",
+                skip,
                 root + "/TopSpeed.Server");
+        }
+
+        [Fact]
+        public void TheUpdaterIsToldToSkipNothingSoThatItReplacesItselfToo()
+        {
+            // The current updater replaces every file, its own included. Telling it to skip
+            // itself would leave every folder running whichever updater first arrived there.
+            Script().Should().NotContain("--skip");
+        }
+
+        [Fact]
+        public void TheOldUpdaterIsStillToldToSkipItself()
+        {
+            // A folder from before the current updater still has the old one, which cannot
+            // survive rewriting its own file. The archive brings the current one, which it unpacks.
+            Script(skip: "Updater").Should().Contain("--skip \"Updater\"");
         }
 
         [Fact]
@@ -44,9 +60,8 @@ namespace TopSpeed.Tests.Server
             // refused outright, which is how this was found. An id that has already been reaped
             // satisfies the argument and the wait is over before it starts.
             //
-            // Teaching the updater that the argument is optional would not have been enough: it
-            // is skipped when an update is unpacked, so the one in any folder is whichever
-            // version arrived there first and may be far older than the server writing this.
+            // Teaching the updater that the argument is optional would not have been enough: a
+            // folder that has not been updated since it arrived still has the old updater.
             var script = Script();
 
             script.Should().Contain("true & _finished=$!");
@@ -81,7 +96,7 @@ namespace TopSpeed.Tests.Server
             var script = Script();
 
             script.Should().Contain("cd \"/home/me/ts server\"");
-            script.Should().Contain("\"/home/me/ts server/Updater\"");
+            script.Should().Contain("\"/home/me/ts server/TopSpeedUpdater\"");
             script.Should().Contain("\"/home/me/ts server/update.zip\"");
         }
 

@@ -144,7 +144,7 @@ jobs:
             ];
             const serverRuntimes = [
               'win-x64', 'linux-x64', 'linux-arm64', 'linux-arm32', 'linux-musl-x64',
-              'linux-musl-arm64', 'linux-x86-fdd', 'mac-x64', 'mac-arm64'
+              'linux-musl-arm64', 'linux-x86-fdd'
             ];
             const expected = [
               ...gameRuntimes.map(([runtime, ext]) => `TopSpeed-${runtime}-Release-v-${version}.${ext}`),
@@ -339,7 +339,7 @@ jobs:
 
   build_mac:
     name: Build macOS ${{ matrix.target_name }}
-    if: needs.metadata.outputs.should_release == 'true'
+    if: false
     needs:
       - metadata
       - translations
@@ -956,7 +956,6 @@ jobs:
     needs:
       - metadata
       - build_windows
-      - build_mac
       - build_linux
       - build_android
     runs-on: ubuntu-latest

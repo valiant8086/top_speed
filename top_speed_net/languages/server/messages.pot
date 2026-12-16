@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 15:23-0500\n"
+"POT-Creation-Date: 2026-12-16 15:51-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2375,6 +2375,10 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Shared/Data/Tracks/Parser/Rules.cs
 msgid "Weather transition seconds must be finite and non-negative."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Control/WindowsReattach.cs
+msgid "When the update is done, the server will start again in this window."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Service/Commands.cs

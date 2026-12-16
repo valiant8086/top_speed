@@ -19,7 +19,7 @@ namespace TopSpeed.Tests.Server
         private const string Folder = @"C:\games\Bob's server";
         private const string Program = @"C:\games\Bob's server\TopSpeed.Server.exe";
 
-        private static string Script() => WindowsReattach.BuildScript(Folder, Program, "topspeed-abc", "Press Enter.");
+        private static string Script() => WindowsReattach.BuildAttachScript(Folder, Program, "topspeed-abc", "Press Enter.");
 
         [Fact]
         public void ItQuotesTheFolderSoThatNothingInItsNameIsRead()

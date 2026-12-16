@@ -12,9 +12,11 @@ using TopSpeed.Server.Updates;
 namespace TopSpeed.Server.Control
 {
     /// <summary>
-    /// What an attached window does on Windows when its server leaves to update: hands the
-    /// window to a small PowerShell script that waits for the update to finish and the server to
-    /// come back, and then runs the updated program, attached again, in the same window.
+    /// How a window gets its server back on Windows after an update. The window is handed to a
+    /// small PowerShell script that waits for the update to finish and then runs the updated
+    /// program in the same window: attached again, for a window that was attached to a service
+    /// or to a server in another window; or as the server itself, for the window a server
+    /// somebody started was running in.
     ///
     /// This process cannot wait as itself. Windows locks the files a running program was loaded
     /// from, and the updater replaces exactly those, so the window has to have left before the
@@ -26,8 +28,9 @@ namespace TopSpeed.Server.Control
     /// That only works when nothing else will start reading the keyboard once this process has
     /// gone, as when it was started from a file manager. Started from a command prompt, the
     /// prompt is waiting on this process and comes back the moment it leaves, and the script and
-    /// the prompt would then both be reading what is typed. There the window says the server is
-    /// updating and leaves, as it always did.
+    /// the prompt would then both be reading what is typed. There nothing is handed over: an
+    /// attached window says the server is updating and leaves, and a server's own window closes
+    /// and the updater starts the server again in a new one, as both always did.
     /// </summary>
     [SupportedOSPlatform("windows")]
     internal static class WindowsReattach
@@ -51,18 +54,145 @@ namespace TopSpeed.Server.Control
             if (!HasConsoleToItself())
                 return false;
 
-            var powerShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-            if (!File.Exists(powerShell))
+            var script = BuildAttachScript(
+                directory,
+                ProgramPath(directory),
+                ControlEndpoint.PipeNameFor(directory),
+                ClosePrompt());
+
+            using var started = TryStart(script);
+            if (started == null)
                 return false;
 
-            var program = Environment.ProcessPath
-                ?? Path.Combine(directory, RuntimeAssetResolver.ResolveExecutableFileName(ServerUpdateConfig.Default.ServerEntryName));
+            Say(LocalizationService.Mark("The server is updating. This window will attach to it again when it is back."));
+            return true;
+        }
 
-            var script = BuildScript(
-                directory,
-                program,
-                ControlEndpoint.PipeNameFor(directory),
-                LocalizationService.Translate(LocalizationService.Mark("Press Enter to close this window.")));
+        /// <summary>
+        /// For a server somebody started themselves, in a window of its own: starts the script
+        /// that will start it again in this window once it has gone and the update is done.
+        /// Called before the updater is, because the updater is then told not to start the server
+        /// itself, and the server must never be left with nobody to bring it back.
+        ///
+        /// Returns the script so the caller can end it if the updater cannot be started after
+        /// all: it would otherwise sit waiting for this server to exit, and start a second copy of
+        /// it whenever somebody next closed it. Null, having started nothing, when the window is
+        /// shared or the script could not be started; the updater then brings the server back in
+        /// a new window, as it always did.
+        /// </summary>
+        public static Process? TryStartWindowReturn(string directory, int serverProcessId)
+        {
+            if (!HasConsoleToItself())
+                return null;
+
+            return TryStart(BuildRestartScript(directory, ProgramPath(directory), serverProcessId, ClosePrompt()));
+        }
+
+        /// <summary>Said once the updater has been started and the window is spoken for.</summary>
+        public static void AnnounceWindowReturn()
+        {
+            Say(LocalizationService.Mark("When the update is done, the server will start again in this window."));
+        }
+
+        /// <summary>
+        /// The script an attached window is handed to. Built apart from being run so it can be
+        /// read without a console to run it in.
+        /// </summary>
+        public static string BuildAttachScript(string directory, string program, string pipeName, string closePrompt)
+        {
+            var script = BeginScript(directory);
+            script.Append("$pipe = ").Append(Quote(@"\\.\pipe\" + pipeName)).Append('\n');
+            AppendWaitForUpdate(script);
+
+            // Then the server, which takes a moment to start and to open its endpoint. Nothing
+            // from the old server can be mistaken for it: a pipe goes with the process that made
+            // it, and that process was gone before the updater began.
+            script.Append("$j = 0\n");
+            script.Append("while ($j -lt ")
+                .Append((ServerWaitSeconds * 2).ToString(CultureInfo.InvariantCulture))
+                .Append(") { try { if ([System.IO.Directory]::GetFiles('\\\\.\\pipe\\') -contains $pipe) { break } } catch { }; Start-Sleep -Milliseconds 500; $j++ }\n");
+
+            AppendRun(script, program, " --attach", closePrompt);
+            return script.ToString();
+        }
+
+        /// <summary>
+        /// The script a server's own window is handed to. It starts the server with no arguments,
+        /// as the updater and the Linux and macOS handoff both do, and whatever version is in the
+        /// folder by then: one that failed to update comes back as it was rather than not at all.
+        /// </summary>
+        public static string BuildRestartScript(string directory, string program, int serverProcessId, string closePrompt)
+        {
+            var script = BeginScript(directory);
+
+            // The server first. It starts this script before it has finished, and the marker is
+            // only worth reading once it has gone. Bounded, so that a server which never left
+            // cannot keep a window waiting forever.
+            script.Append("$k = 0\n");
+            script.Append("while ((Get-Process -Id ")
+                .Append(serverProcessId.ToString(CultureInfo.InvariantCulture))
+                .Append(" -ErrorAction SilentlyContinue) -and $k -lt ")
+                .Append((UpdateWaitSeconds * 2).ToString(CultureInfo.InvariantCulture))
+                .Append(") { Start-Sleep -Milliseconds 500; $k++ }\n");
+
+            AppendWaitForUpdate(script);
+            AppendRun(script, program, string.Empty, closePrompt);
+            return script.ToString();
+        }
+
+        private static StringBuilder BeginScript(string directory)
+        {
+            var script = new StringBuilder();
+
+            // Windows PowerShell draws a progress bar the first time it loads its modules, over
+            // the top of the window and into whatever a screen reader is following.
+            script.Append("$ProgressPreference = 'SilentlyContinue'\n");
+            script.Append("$dir = ").Append(Quote(directory)).Append('\n');
+            script.Append("$marker = Join-Path $dir ").Append(Quote(UpdateMarker.FileName)).Append('\n');
+            return script;
+        }
+
+        /// <summary>
+        /// The marker is cleared once the files are in place, or once the update has failed.
+        /// Bounded, as every wait on this file is.
+        /// </summary>
+        private static void AppendWaitForUpdate(StringBuilder script)
+        {
+            script.Append("$i = 0\n");
+            script.Append("while ((Test-Path -LiteralPath $marker) -and $i -lt ")
+                .Append((UpdateWaitSeconds * 2).ToString(CultureInfo.InvariantCulture))
+                .Append(") { Start-Sleep -Milliseconds 500; $i++ }\n");
+        }
+
+        private static void AppendRun(StringBuilder script, string program, string arguments, string closePrompt)
+        {
+            // Run from the folder, as the window it replaces was.
+            script.Append("Set-Location -LiteralPath $dir\n");
+            script.Append("& ").Append(Quote(program)).Append(arguments).Append('\n');
+
+            // A program that ended on an error says why and then closes with the script. Started
+            // from a file manager, that is before anybody could hear it, so it waits to be told.
+            script.Append("if ($LASTEXITCODE -ne 0) { [Console]::WriteLine(").Append(Quote(closePrompt))
+                .Append("); [void][Console]::ReadLine() }\n");
+        }
+
+        private static string ProgramPath(string directory)
+        {
+            return Environment.ProcessPath
+                ?? Path.Combine(directory, RuntimeAssetResolver.ResolveExecutableFileName(ServerUpdateConfig.Default.ServerEntryName));
+        }
+
+        private static string ClosePrompt()
+        {
+            return LocalizationService.Translate(LocalizationService.Mark("Press Enter to close this window."));
+        }
+
+        /// <summary>Starts a script in this console, or returns null having started nothing.</summary>
+        private static Process? TryStart(string script)
+        {
+            var powerShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (!File.Exists(powerShell))
+                return null;
 
             var startInfo = new ProcessStartInfo(powerShell)
             {
@@ -82,58 +212,12 @@ namespace TopSpeed.Server.Control
 
             try
             {
-                using var started = Process.Start(startInfo);
-                if (started == null)
-                    return false;
+                return Process.Start(startInfo);
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is IOException || e is InvalidOperationException)
             {
-                return false;
+                return null;
             }
-
-            Say(LocalizationService.Mark("The server is updating. This window will attach to it again when it is back."));
-            return true;
-        }
-
-        /// <summary>
-        /// The script the window is handed to. Built apart from being run so it can be read
-        /// without a console to run it in.
-        /// </summary>
-        public static string BuildScript(string directory, string program, string pipeName, string closePrompt)
-        {
-            var script = new StringBuilder();
-
-            // Windows PowerShell draws a progress bar the first time it loads its modules, over
-            // the top of the window and into whatever a screen reader is following.
-            script.Append("$ProgressPreference = 'SilentlyContinue'\n");
-            script.Append("$dir = ").Append(Quote(directory)).Append('\n');
-            script.Append("$marker = Join-Path $dir ").Append(Quote(UpdateMarker.FileName)).Append('\n');
-            script.Append("$pipe = ").Append(Quote(@"\\.\pipe\" + pipeName)).Append('\n');
-
-            // The update first: the marker is cleared once the files are in place. Bounded, as
-            // every wait on this file is.
-            script.Append("$i = 0\n");
-            script.Append("while ((Test-Path -LiteralPath $marker) -and $i -lt ")
-                .Append((UpdateWaitSeconds * 2).ToString(CultureInfo.InvariantCulture))
-                .Append(") { Start-Sleep -Milliseconds 500; $i++ }\n");
-
-            // Then the server, which takes a moment to start and to open its endpoint. Nothing
-            // from the old server can be mistaken for it: a pipe goes with the process that made
-            // it, and that process was gone before the updater began.
-            script.Append("$j = 0\n");
-            script.Append("while ($j -lt ")
-                .Append((ServerWaitSeconds * 2).ToString(CultureInfo.InvariantCulture))
-                .Append(") { try { if ([System.IO.Directory]::GetFiles('\\\\.\\pipe\\') -contains $pipe) { break } } catch { }; Start-Sleep -Milliseconds 500; $j++ }\n");
-
-            // Run from the folder, as the window it replaces was.
-            script.Append("Set-Location -LiteralPath $dir\n");
-            script.Append("& ").Append(Quote(program)).Append(" --attach\n");
-
-            // A window that could not attach says why and then closes with the script. Started
-            // from a file manager, that is before anybody could hear it, so it waits to be told.
-            script.Append("if ($LASTEXITCODE -ne 0) { [Console]::WriteLine(").Append(Quote(closePrompt))
-                .Append("); [void][Console]::ReadLine() }\n");
-            return script.ToString();
         }
 
         /// <summary>A PowerShell string that means exactly the text given and expands nothing.</summary>

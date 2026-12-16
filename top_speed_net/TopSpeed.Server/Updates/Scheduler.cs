@@ -787,12 +787,16 @@ namespace TopSpeed.Server.Updates
         /// <summary>
         /// Update messages are timestamped because the console is often left hidden, and a bare
         /// line gives no clue whether it appeared minutes or hours ago.
+        ///
+        /// Shown on the console whatever the log levels are, because these are what somebody
+        /// looking at the console needs to know about the server's updates. The log gets them in
+        /// its file only: on the console as well, they were heard twice in a row.
         /// </summary>
         private void Announce(string message)
         {
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             ConsoleSink.WriteLine("[" + stamp + "] " + LocalizationService.Translate(message));
-            _logger.Info(message);
+            _logger.LogToFileOnly(LogLevel.Info, message);
         }
     }
 }

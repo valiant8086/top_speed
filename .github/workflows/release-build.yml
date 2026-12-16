@@ -343,7 +343,7 @@ jobs:
     needs:
       - metadata
       - translations
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:

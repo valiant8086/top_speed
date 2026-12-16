@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 02:34-0500\n"
+"POT-Creation-Date: 2026-12-16 15:23-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1249,6 +1249,10 @@ msgstr ""
 msgid "Porsche 911 GT3 RS"
 msgstr ""
 
+#: top_speed_net/TopSpeed.Server/Control/WindowsReattach.cs
+msgid "Press Enter to close this window."
+msgstr ""
+
 #: top_speed_net/TopSpeed.Shared/Data/Tracks/Parser/Validate.cs
 #, csharp-format
 msgid "Property '{0}' is outside any section."
@@ -1813,6 +1817,7 @@ msgid "The server is updating. Run the program again once it is back."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Control/Reattach.cs
+#: top_speed_net/TopSpeed.Server/Control/WindowsReattach.cs
 msgid ""
 "The server is updating. This window will attach to it again when it is back."
 msgstr ""

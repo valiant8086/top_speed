@@ -290,9 +290,17 @@ itself when the server is back, so you see the new server's banner in the window
 `update` in. It becomes the updated program in the process, so nothing in that window is
 left running old code.
 
-On **Windows** the window says the server is updating and closes. It cannot wait: the files
-the updater has to replace are the very ones the window is running from, and Windows keeps
-them locked for as long as it exists. Run the program again once the update is done and you
+On **Windows** the program in the window cannot wait itself: the files the updater has to
+replace are the very ones it is running from, and Windows keeps them locked for as long as it
+runs. So it hands the window to a small Windows PowerShell script and leaves. The window says
+the server is updating, goes quiet for a few seconds, and then attaches again by itself, the
+same as on Linux and macOS. If it cannot attach, it says why and waits for you to press Enter
+before closing.
+
+That only happens when the program has the window to itself, as it does when you start it from
+File Explorer. If you started it by typing its name at a Command Prompt or PowerShell prompt,
+the prompt comes back as soon as the program leaves, so the window just says the server is
+updating and returns you to the prompt. Run the program again once the update is done and you
 attach to the updated server.
 
 ### If you run the program during an update

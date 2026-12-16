@@ -500,9 +500,8 @@ namespace TopSpeed.Server.Updates
                 }
 
                 // Players are still racing, so spend the wait keeping track of what the newest
-                // version is. There is only ever one release, and publishing a new one deletes
-                // the assets of the old one, so a pending update goes stale rather than simply
-                // becoming out of date.
+                // version is. A newer one published meanwhile is the one worth installing when
+                // the server empties.
                 if (due)
                     RunScheduledCheck();
 

@@ -28,6 +28,16 @@ namespace TopSpeed.Server.Service
     {
         private const int ErrorCancelled = 1223;
 
+        private static readonly ServiceAction[] AllActions =
+        {
+            ServiceAction.Status,
+            ServiceAction.Install,
+            ServiceAction.Uninstall,
+            ServiceAction.Start,
+            ServiceAction.Stop,
+            ServiceAction.Restart
+        };
+
         public static int Execute(ServiceAction action, string directory, bool startAutomatically)
         {
             var manager = ServiceManagers.ForCurrentPlatform();
@@ -180,16 +190,46 @@ namespace TopSpeed.Server.Service
                 "The server shouldn't be run with sudo. As root, it would leave files in this folder that your own account cannot replace when the server updates."));
         }
 
+        /// <summary>
+        /// The option for an action, worded the way the console's <c>service</c> command is, so
+        /// <c>service start</c> typed inside and <c>--service-start</c> typed outside read alike.
+        /// </summary>
         public static string FlagFor(ServiceAction action)
+        {
+            return "--service-" + VerbFor(action);
+        }
+
+        /// <summary>
+        /// Accepts the words in either order, so nobody has to remember which way round they go.
+        /// The other order, <c>--start-service</c>, is also what these were first called.
+        /// </summary>
+        public static bool TryParseFlag(string argument, out ServiceAction action)
+        {
+            foreach (var candidate in AllActions)
+            {
+                var verb = VerbFor(candidate);
+                if (string.Equals(argument, "--service-" + verb, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(argument, "--" + verb + "-service", StringComparison.OrdinalIgnoreCase))
+                {
+                    action = candidate;
+                    return true;
+                }
+            }
+
+            action = ServiceAction.Status;
+            return false;
+        }
+
+        private static string VerbFor(ServiceAction action)
         {
             return action switch
             {
-                ServiceAction.Install => "--install-service",
-                ServiceAction.Uninstall => "--uninstall-service",
-                ServiceAction.Start => "--start-service",
-                ServiceAction.Stop => "--stop-service",
-                ServiceAction.Restart => "--restart-service",
-                _ => "--service-status"
+                ServiceAction.Install => "install",
+                ServiceAction.Uninstall => "uninstall",
+                ServiceAction.Start => "start",
+                ServiceAction.Stop => "stop",
+                ServiceAction.Restart => "restart",
+                _ => "status"
             };
         }
 

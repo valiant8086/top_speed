@@ -19,7 +19,7 @@ namespace TopSpeed.Updater
                     options.Finalize = true;
                 else if (key == "--no-restart")
                     options.NoRestart = true;
-                else if (key == "--start-service")
+                else if (key == "--service-start")
                     options.StartService = true;
                 else
                 {
@@ -94,7 +94,7 @@ namespace TopSpeed.Updater
             if (options.NoRestart)
                 args.Add("--no-restart");
             if (options.StartService)
-                args.Add("--start-service");
+                args.Add("--service-start");
             if (options.EnableLog)
                 args.Add("--log");
             return args;

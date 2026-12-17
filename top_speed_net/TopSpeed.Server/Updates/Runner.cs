@@ -192,8 +192,11 @@ namespace TopSpeed.Server.Updates
                     // without this the comeback is a stop dressed up as a failure and the two
                     // minute pause before the manager acts on it. The updater has the account
                     // and the folder to ask directly, and asking takes seconds.
+                    //
+                    // Named like the server's own option, which is what the updater runs to do
+                    // it.
                     if (OperatingSystem.IsWindows())
-                        startInfo.ArgumentList.Add("--start-service");
+                        startInfo.ArgumentList.Add("--service-start");
                 }
                 else if (windowReturn != null)
                 {

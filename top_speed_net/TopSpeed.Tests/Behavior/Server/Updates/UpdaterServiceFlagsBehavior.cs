@@ -46,6 +46,18 @@ public sealed class UpdaterServiceFlagsBehaviorTests : IDisposable
     }
 
     [Fact]
+    public void TheServiceStartFlagIsSpelledTheWayTheServerPassesIt()
+    {
+        // The server writes this spelling into the updater's command line, and the updater
+        // refuses any argument it does not know, so a mismatch would fail every service update
+        // at its last step and leave the service stopped.
+        var args = Arguments.Build(_options);
+        args.Add("--service-start");
+
+        Arguments.Parse(args.ToArray()).StartService.Should().BeTrue();
+    }
+
+    [Fact]
     public void WithoutTheFlagsTheUpdaterRestartsAsBefore()
     {
         var parsed = Arguments.Parse(Arguments.Build(_options).ToArray());

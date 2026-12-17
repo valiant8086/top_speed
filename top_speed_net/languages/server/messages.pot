@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:45-0500\n"
+"POT-Creation-Date: 2026-12-16 20:15-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +16,10 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+#: top_speed_net/TopSpeed.Server/Program.Args.cs
+msgid "  --attach                Attach to the server running in this folder."
+msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
 msgid "  --log <levels>          Alias for --log-level."
@@ -816,6 +820,11 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Commands/Input.cs
 msgid "Invalid option number."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Program.cs
+#, csharp-format
+msgid "Invalid option: {0}"
 msgstr ""
 
 #: top_speed_net/TopSpeed.Shared/Data/Tracks/Parser/Rules.cs

@@ -98,11 +98,15 @@ These act on the service for this folder rather than starting a server:
 | Option | Effect |
 | --- | --- |
 | `--service-status` | Say whether this folder is installed as a service. |
-| `--install-service` | Install this folder's server as a service. |
-| `--uninstall-service` | Remove it again. The folder itself is left alone. |
-| `--start-service` | Start the installed service. |
-| `--stop-service` | Stop it. |
-| `--restart-service` | Stop it and start it again. |
+| `--service-install` | Install this folder's server as a service. |
+| `--service-uninstall` | Remove it again. The folder itself is left alone. |
+| `--service-start` | Start the installed service. |
+| `--service-stop` | Stop it. |
+| `--service-restart` | Stop it and start it again. |
+
+They read the same way as the `service` command in the console: `service start` there,
+`--service-start` here. The words also work the other way round, as in `--start-service`, so
+there is no order to remember.
 
 There is one more, `--service`, which you never need to type. It is how a service manager
 starts the program, and the installer writes it into the registration. Typed by hand it does
@@ -143,7 +147,7 @@ produces nothing at all once the same folder is running as a service.
 Here the service is reached with `sudo` and in no other way:
 
 ```
-sudo ./TopSpeed.Server --install-service
+sudo ./TopSpeed.Server --service-install
 ```
 
 That writes the systemd unit or launchd job where the system keeps them, loads it, and reports
@@ -153,7 +157,7 @@ both work. That matters: a server running as root leaves files in its own folder
 account cannot replace when it updates. The sections below cover the details, including a
 machine with no `sudo` and one where root is the only account.
 
-`--uninstall-service`, `--start-service`, `--stop-service` and `--restart-service` work the same
+`--service-uninstall`, `--service-start`, `--service-stop` and `--service-restart` work the same
 way. Run any of them without `sudo` and nothing happens except that you are told the command to
 run, with the full path already filled in so you can paste it from wherever you are.
 
@@ -187,13 +191,13 @@ started with `sudo` is.
 ### Installing on a machine without sudo
 
 Debian offers a root password during installation, and choosing one leaves your own account
-**out of the `sudo` group entirely**. On such a machine `sudo ./TopSpeed.Server --install-service`
+**out of the `sudo` group entirely**. On such a machine `sudo ./TopSpeed.Server --service-install`
 fails with "is not in the sudoers file", and `su` is the ordinary way to become root.
 
 That works. Become root however that machine expects, then install:
 
 ```
-./TopSpeed.Server --install-service
+./TopSpeed.Server --service-install
 ```
 
 The service is registered to run as the account that owns the server folder — which is you, not

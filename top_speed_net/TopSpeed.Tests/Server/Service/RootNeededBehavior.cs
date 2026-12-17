@@ -20,11 +20,11 @@ namespace TopSpeed.Tests.Server.Service
         {
             // One message serves five actions, so the flag is the only part that distinguishes
             // them. Getting it wrong would tell somebody asking to stop the service to install it.
-            ServiceCommands.RootNeeded(Folder, ServiceAction.Install).Should().Contain("--install-service");
-            ServiceCommands.RootNeeded(Folder, ServiceAction.Uninstall).Should().Contain("--uninstall-service");
-            ServiceCommands.RootNeeded(Folder, ServiceAction.Start).Should().Contain("--start-service");
-            ServiceCommands.RootNeeded(Folder, ServiceAction.Stop).Should().Contain("--stop-service");
-            ServiceCommands.RootNeeded(Folder, ServiceAction.Restart).Should().Contain("--restart-service");
+            ServiceCommands.RootNeeded(Folder, ServiceAction.Install).Should().Contain("--service-install");
+            ServiceCommands.RootNeeded(Folder, ServiceAction.Uninstall).Should().Contain("--service-uninstall");
+            ServiceCommands.RootNeeded(Folder, ServiceAction.Start).Should().Contain("--service-start");
+            ServiceCommands.RootNeeded(Folder, ServiceAction.Stop).Should().Contain("--service-stop");
+            ServiceCommands.RootNeeded(Folder, ServiceAction.Restart).Should().Contain("--service-restart");
         }
 
         [Fact]
@@ -39,11 +39,11 @@ namespace TopSpeed.Tests.Server.Service
         }
 
         [Theory]
-        [InlineData("install", "--install-service")]
-        [InlineData("uninstall", "--uninstall-service")]
-        [InlineData("start", "--start-service")]
-        [InlineData("stop", "--stop-service")]
-        [InlineData("restart", "--restart-service")]
+        [InlineData("install", "--service-install")]
+        [InlineData("uninstall", "--service-uninstall")]
+        [InlineData("start", "--service-start")]
+        [InlineData("stop", "--service-stop")]
+        [InlineData("restart", "--service-restart")]
         public void TheAnswerNamesTheVerbThatWasTyped(string verb, string flag)
         {
             // The service command took this route before the verb had been read, so every one of
@@ -60,7 +60,7 @@ namespace TopSpeed.Tests.Server.Service
         {
             // Where the menu would have opened. Install is what somebody opening it almost always
             // wants, and an unknown word is treated as none, as it is everywhere else.
-            ServiceConsole.UnprivilegedAnswer(verb, Folder).Should().Contain("--install-service");
+            ServiceConsole.UnprivilegedAnswer(verb, Folder).Should().Contain("--service-install");
         }
 
         [Fact]
@@ -84,7 +84,7 @@ namespace TopSpeed.Tests.Server.Service
             var message = ServiceCommands.DoNotRunAsRoot();
 
             message.Should().Contain("cannot replace");
-            message.Should().NotContain("--install-service");
+            message.Should().NotContain("--service-install");
             message.Should().NotContain("sudo \"");
         }
     }

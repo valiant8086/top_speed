@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 15:51-0500\n"
+"POT-Creation-Date: 2026-12-16 20:10-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,10 +16,6 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
-
-#: top_speed_net/TopSpeed.Server/Program.Args.cs
-msgid "  --install-service       Install this folder's server as a service."
-msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
 msgid "  --log <levels>          Alias for --log-level."
@@ -48,7 +44,15 @@ msgid "  --port <number>         Server port (1-65535)."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
-msgid "  --restart-service       Stop it and start it again."
+msgid "  --service-install       Install this folder's server as a service."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Program.Args.cs
+msgid "  --service-restart       Stop it and start it again."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Program.Args.cs
+msgid "  --service-start         Start the installed service."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
@@ -57,15 +61,11 @@ msgid ""
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
-msgid "  --start-service         Start the installed service."
+msgid "  --service-stop          Stop the installed service."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
-msgid "  --stop-service          Stop the installed service."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Program.Args.cs
-msgid "  --uninstall-service     Remove it again. The folder is left alone."
+msgid "  --service-uninstall     Remove it again. The folder is left alone."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs

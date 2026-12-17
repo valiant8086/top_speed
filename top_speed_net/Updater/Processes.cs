@@ -104,7 +104,7 @@ namespace TopSpeed.Updater
             {
                 FileName = executable,
                 WorkingDirectory = Path.GetDirectoryName(executable),
-                Arguments = "--start-service",
+                Arguments = "--service-start",
                 UseShellExecute = false,
                 CreateNoWindow = true
             }))

@@ -49,11 +49,11 @@ namespace TopSpeed.Server
             ConsoleSink.WriteLine(string.Empty);
             ConsoleSink.WriteLine(LocalizationService.Mark("Running as a service:"));
             ConsoleSink.WriteLine(LocalizationService.Mark("  --service-status        Say whether this folder is installed as a service."));
-            ConsoleSink.WriteLine(LocalizationService.Mark("  --install-service       Install this folder's server as a service."));
-            ConsoleSink.WriteLine(LocalizationService.Mark("  --uninstall-service     Remove it again. The folder is left alone."));
-            ConsoleSink.WriteLine(LocalizationService.Mark("  --start-service         Start the installed service."));
-            ConsoleSink.WriteLine(LocalizationService.Mark("  --stop-service          Stop the installed service."));
-            ConsoleSink.WriteLine(LocalizationService.Mark("  --restart-service       Stop it and start it again."));
+            ConsoleSink.WriteLine(LocalizationService.Mark("  --service-install       Install this folder's server as a service."));
+            ConsoleSink.WriteLine(LocalizationService.Mark("  --service-uninstall     Remove it again. The folder is left alone."));
+            ConsoleSink.WriteLine(LocalizationService.Mark("  --service-start         Start the installed service."));
+            ConsoleSink.WriteLine(LocalizationService.Mark("  --service-stop          Stop the installed service."));
+            ConsoleSink.WriteLine(LocalizationService.Mark("  --service-restart       Stop it and start it again."));
 
             // Only where it is true, which is twice over.
             //
@@ -88,27 +88,8 @@ namespace TopSpeed.Server
             action = Service.ServiceAction.Status;
             for (var i = 0; i < args.Length; i++)
             {
-                switch (args[i].ToLowerInvariant())
-                {
-                    case "--service-status":
-                        action = Service.ServiceAction.Status;
-                        return true;
-                    case "--install-service":
-                        action = Service.ServiceAction.Install;
-                        return true;
-                    case "--uninstall-service":
-                        action = Service.ServiceAction.Uninstall;
-                        return true;
-                    case "--start-service":
-                        action = Service.ServiceAction.Start;
-                        return true;
-                    case "--stop-service":
-                        action = Service.ServiceAction.Stop;
-                        return true;
-                    case "--restart-service":
-                        action = Service.ServiceAction.Restart;
-                        return true;
-                }
+                if (Service.ServiceCommands.TryParseFlag(args[i], out action))
+                    return true;
             }
 
             return false;

@@ -13,7 +13,7 @@ namespace TopSpeed.Protocol
         public const ushort ServerYear = 2026;
         public const byte ServerMonth = 12;
         public const byte ServerDay = 16;
-        public const byte ServerRevision = 1;
+        public const byte ServerRevision = 2;
     }
 
     // Edit protocol compatibility values here (network handshake only).

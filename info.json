@@ -1,11 +1,16 @@
 {
   "version": "2026.8.29.1",
-  "serverVersion": "2026.12.29.1",
+  "serverVersion": "2026.11.19.1",
   "changes": [
     "Rewrote bot driving behavior. Bots learn how to use brakes when necessary, slow down or accelerate based on incoming turns, avoid obstacles, and hard difficulty mode is a serious hard mode now.",
     "Fixed a long-standing bug where when another vehicle crosses the finish line, the player would only hear it's sound and the sound would get cut completely instead of slowing down."
   ],
   "serverChanges": [
-    "Fork test build: the finished service and update code, after every new message was reviewed."
+    "Hopefully fixed bot behaviors on some tracks where they wouldn't plan and turn properly on the road.",
+    "You can now run the server as a service on Windows, Linux and macOS, so it starts with the machine and doesn't need a window. Type service in the server's console to set it up.",
+    "Run the server program again in a folder whose server has no window, and you get a console on it. Type exit to leave it running.",
+    "Updates no longer interrupt races. Once you approve one, it waits until nobody is connected. The server can also install updates by itself if you turn that on.",
+    "The server now comes with its own guide, in the docs folder.",
+    "This server comes from valiant8086's fork, and so do its updates. To go back to the original, uninstall the service first if you installed it, then extract the latest server from diamondStar35's releases page over this one."
   ]
 }

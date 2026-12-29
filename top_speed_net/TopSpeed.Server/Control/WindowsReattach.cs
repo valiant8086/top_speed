@@ -45,6 +45,13 @@ namespace TopSpeed.Server.Control
         private const int ServerWaitSeconds = 60;
 
         /// <summary>
+        /// Where the script leaves its own process id for the program it runs. That program is
+        /// started by a PowerShell sharing its console, which is exactly what a prompt looks
+        /// like, and without this a window came back from one update and was lost at the next.
+        /// </summary>
+        internal const string ScriptIdVariable = "TOPSPEED_WINDOW_SCRIPT";
+
+        /// <summary>
         /// Starts the script and says so. Returns false, having started nothing, when this
         /// process shares its console or the script could not be started; the caller then says
         /// to run the program again, as before.
@@ -167,6 +174,7 @@ namespace TopSpeed.Server.Control
         private static void AppendRun(StringBuilder script, string program, string arguments, string closePrompt)
         {
             // Run from the folder, as the window it replaces was.
+            script.Append("$env:").Append(ScriptIdVariable).Append(" = $PID\n");
             script.Append("Set-Location -LiteralPath $dir\n");
             script.Append("& ").Append(Quote(program)).Append(arguments).Append('\n');
 
@@ -253,13 +261,25 @@ namespace TopSpeed.Server.Control
             if (count == 0 || count > processes.Length)
                 return false;
 
-            for (var i = 0; i < count; i++)
-            {
-                if (processes[i] == parent)
-                    return false;
-            }
+            return !ParentWillTakeKeyboard(
+                processes.AsSpan(0, (int)count),
+                parent,
+                Environment.GetEnvironmentVariable(ScriptIdVariable));
+        }
 
-            return true;
+        /// <summary>
+        /// Whether the parent is in this console and will read from it once this process leaves.
+        /// Our own script is in it and will not: it ends when the program it ran does. It is
+        /// known by its id rather than by the variable being there at all, because everything
+        /// started from this window inherits the variable, a prompt included.
+        /// </summary>
+        internal static bool ParentWillTakeKeyboard(ReadOnlySpan<uint> inConsole, uint parent, string? scriptId)
+        {
+            if (!inConsole.Contains(parent))
+                return false;
+
+            return !uint.TryParse(scriptId, NumberStyles.None, CultureInfo.InvariantCulture, out var script)
+                || script != parent;
         }
 
         /// <summary>The id of the process that started this one, or 0 when it cannot be told.</summary>

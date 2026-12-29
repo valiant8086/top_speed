@@ -158,5 +158,54 @@ namespace TopSpeed.Tests.Server.Service
             UnixServiceManager.UnitNameFor("/opt/topspeed/a")
                 .Should().NotBe(UnixServiceManager.UnitNameFor("/opt/topspeed/b"));
         }
+
+        [Fact]
+        public void The_systemd_unit_starts_from_a_folder_with_a_space_in_its_name()
+        {
+            // Unquoted, systemd reads the first word as the program and the rest as arguments to
+            // it. The folder is the other way about: that line takes quotes as part of the path.
+            var folder = ServiceIdentity.DisplayPath("/opt/top speed/100% server");
+            var unit = UnixServiceManager.BuildSystemdUnit(folder, "someone");
+
+            var program = ServiceIdentity.ExecutablePathFor(folder)
+                .Replace("%", "%%").Replace("\\", "\\\\");
+            unit.Should().Contain("ExecStart=\"" + program + "\" --service\n");
+            unit.Should().Contain("WorkingDirectory=" + folder.Replace("%", "%%") + "\n");
+        }
+
+        [Fact]
+        public void Launchd_loads_a_stopped_job_and_leaves_a_running_one_alone()
+        {
+            // Stopping unloads it, and what is not loaded cannot be kickstarted. And -k kills
+            // whatever is running first, which is a restart, players and all.
+            UnixServiceManager.LaunchdStart("org.x", loaded: false)
+                .Should().Equal("bootstrap", "system", "/Library/LaunchDaemons/org.x.plist");
+            UnixServiceManager.LaunchdStart("org.x", loaded: true)
+                .Should().Equal("kickstart", "system/org.x");
+            UnixServiceManager.LaunchdRestart("org.x", loaded: true)
+                .Should().Equal("kickstart", "-k", "system/org.x");
+            UnixServiceManager.LaunchdRestart("org.x", loaded: false)
+                .Should().Equal("bootstrap", "system", "/Library/LaunchDaemons/org.x.plist");
+        }
+
+        [Theory]
+        [InlineData("system/org.x = {\n\tactive count = 1\n\tstate = running\n\t\tstate = active\n}", true)]
+        [InlineData("system/org.x = {\n\tactive count = 0\n\tstate = not running\n\t\tstate = running\n}", false)]
+        [InlineData("", false)]
+        public void Only_the_first_state_launchd_gives_is_the_jobs_own(string description, bool running)
+        {
+            UnixServiceManager.LaunchdSaysRunning(description).Should().Be(running);
+        }
+
+        [Theory]
+        [InlineData("someone\n", "someone")]
+        [InlineData("root\n", "root")]
+        [InlineData("UNKNOWN\n", null)]
+        [InlineData("1001\n", null)]
+        [InlineData("\n", null)]
+        public void An_owner_with_no_account_here_is_nobody(string answer, string? owner)
+        {
+            ServiceIdentity.ReadOwner(answer).Should().Be(owner);
+        }
     }
 }

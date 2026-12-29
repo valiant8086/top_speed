@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
+using System.Threading;
 using TopSpeed.Localization;
 
 namespace TopSpeed.Server.Service
@@ -76,12 +77,11 @@ namespace TopSpeed.Server.Service
             // read it and all that came back was that it had not worked.
             if (Query(directory).IsInstalled)
             {
-                return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                    "A service is already installed for this folder.")));
+                return Failure(ERROR_SERVICE_EXISTS);
             }
 
             if (!IsElevated())
-                return ServiceActionResult.RequiresElevation(NeedsAdministrator());
+                return ServiceActionResult.RequiresElevation();
 
             var name = ServiceIdentity.NameFor(directory);
             var manager = IntPtr.Zero;
@@ -90,7 +90,7 @@ namespace TopSpeed.Server.Service
             {
                 manager = OpenSCManagerW(null, null, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
                 if (manager == IntPtr.Zero)
-                    return ServiceActionResult.Failed(LastErrorMessage());
+                    return Failure(Marshal.GetLastWin32Error());
 
                 service = CreateServiceW(
                     manager,
@@ -111,20 +111,7 @@ namespace TopSpeed.Server.Service
 
                 if (service == IntPtr.Zero)
                 {
-                    var error = Marshal.GetLastWin32Error();
-                    if (error == ERROR_SERVICE_EXISTS)
-                    {
-                        return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                            "A service is already installed for this folder.")));
-                    }
-
-                    if (error == ERROR_SERVICE_MARKED_FOR_DELETE)
-                    {
-                        return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                            "A service for this folder is still being removed. Close the Services window if it is open, then try again.")));
-                    }
-
-                    return ServiceActionResult.Failed(ErrorMessage(error));
+                    return Failure(Marshal.GetLastWin32Error());
                 }
 
                 SetDescription(service, ServiceIdentity.DescriptionFor(directory));
@@ -132,7 +119,7 @@ namespace TopSpeed.Server.Service
 
                 var granted = GrantServiceAccountAccess(directory);
                 if (granted != null)
-                    return ServiceActionResult.Failed(granted);
+                    return granted;
 
                 var installed = LocalizationService.Format(
                     LocalizationService.Mark("Installed as service \"{0}\", running as {1}."),
@@ -169,12 +156,11 @@ namespace TopSpeed.Server.Service
             var status = Query(directory);
             if (status.State == ServiceInstallState.NotInstalled)
             {
-                return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                    "No service is installed for this folder.")));
+                return Failure(ERROR_SERVICE_DOES_NOT_EXIST);
             }
 
             if (!IsElevated())
-                return ServiceActionResult.RequiresElevation(NeedsAdministrator());
+                return ServiceActionResult.RequiresElevation();
 
             // Removing a running service leaves it registered until the last handle closes and
             // the machine reboots, so it is stopped first and the caller is spared a service
@@ -192,27 +178,16 @@ namespace TopSpeed.Server.Service
             {
                 manager = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
                 if (manager == IntPtr.Zero)
-                    return ServiceActionResult.Failed(LastErrorMessage());
+                    return Failure(Marshal.GetLastWin32Error());
 
                 service = OpenServiceW(manager, name, DELETE);
                 if (service == IntPtr.Zero)
                 {
-                    var error = Marshal.GetLastWin32Error();
-                    if (error == ERROR_SERVICE_DOES_NOT_EXIST)
-                    {
-                        return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                            "No service is installed for this folder.")));
-                    }
-
-                    return ServiceActionResult.Failed(ErrorMessage(error));
+                    return Failure(Marshal.GetLastWin32Error());
                 }
 
                 if (!DeleteService(service))
-                    return ServiceActionResult.Failed(LastErrorMessage());
-
-                return ServiceActionResult.Ok(LocalizationService.Format(
-                    LocalizationService.Mark("Removed service \"{0}\"."),
-                    name));
+                    return Failure(Marshal.GetLastWin32Error());
             }
             finally
             {
@@ -221,6 +196,29 @@ namespace TopSpeed.Server.Service
                 if (manager != IntPtr.Zero)
                     CloseServiceHandle(manager);
             }
+
+            // Windows accepts the removal at once but only carries it out when nothing has the
+            // service open any more, and the Services window does for as long as it is showing.
+            // So this looks again, now that the handles above are closed.
+            if (!IsGoneSoon(directory))
+                return Failure(ERROR_SERVICE_MARKED_FOR_DELETE);
+
+            return ServiceActionResult.Ok(LocalizationService.Format(
+                LocalizationService.Mark("Removed service \"{0}\"."),
+                name));
+        }
+
+        private bool IsGoneSoon(string directory)
+        {
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                if (!Query(directory).IsInstalled)
+                    return true;
+
+                Thread.Sleep(200);
+            }
+
+            return !Query(directory).IsInstalled;
         }
 
         public ServiceActionResult Start(string directory)
@@ -249,28 +247,26 @@ namespace TopSpeed.Server.Service
                 // person installing it is sitting in front of the very server in the way.
                 if (Control.ControlTransport.EndpointExists(directory))
                 {
-                    return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                        "A server is already running from this folder, so the service cannot start as well. Stop that server first, and then start the service.")));
+                    return Failure(FailedFolderInUse);
                 }
 
-                controller.Start();
+                if (controller.Status != ServiceControllerStatus.StartPending)
+                    controller.Start();
                 controller.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
                 return ServiceActionResult.Ok(LocalizationService.Translate(LocalizationService.Mark(
                     "The service is running.")));
             }
             catch (InvalidOperationException ex) when (IsAccessDenied(ex))
             {
-                return ServiceActionResult.RequiresElevation(NeedsAdministrator());
+                return ServiceActionResult.RequiresElevation();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
-                return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                    "No service is installed for this folder.")));
+                return Failure(ex);
             }
             catch (System.ServiceProcess.TimeoutException)
             {
-                return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                    "The service did not finish starting. Check the server log in its folder.")));
+                return Failure(FailedToFinishStarting);
             }
         }
 
@@ -303,24 +299,24 @@ namespace TopSpeed.Server.Service
                         "The service is already stopped.")));
                 }
 
-                controller.Stop();
+                // One already on its way down refuses to be told again, and only needs waiting for.
+                if (controller.Status != ServiceControllerStatus.StopPending)
+                    controller.Stop();
                 controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(40));
                 return ServiceActionResult.Ok(LocalizationService.Translate(LocalizationService.Mark(
                     "The service is stopped.")));
             }
             catch (InvalidOperationException ex) when (IsAccessDenied(ex))
             {
-                return ServiceActionResult.RequiresElevation(NeedsAdministrator());
+                return ServiceActionResult.RequiresElevation();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
-                return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                    "No service is installed for this folder.")));
+                return Failure(ex);
             }
             catch (System.ServiceProcess.TimeoutException)
             {
-                return ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
-                    "The service did not stop in time.")));
+                return Failure(FailedToStopInTime);
             }
         }
 
@@ -331,7 +327,7 @@ namespace TopSpeed.Server.Service
         /// not granted anything in an ordinary folder by default. Without this the service
         /// starts and then fails at the first thing it tries to save.
         /// </summary>
-        private static string? GrantServiceAccountAccess(string directory)
+        private static ServiceActionResult? GrantServiceAccountAccess(string directory)
         {
             try
             {
@@ -348,12 +344,11 @@ namespace TopSpeed.Server.Service
             }
             catch (UnauthorizedAccessException)
             {
-                return LocalizationService.Translate(LocalizationService.Mark(
-                    "The service was installed, but this account could not give it write access to the server folder. The service will not be able to save settings or updates until that is granted."));
+                return Failure(FailedToGrantFolderAccess);
             }
             catch (IOException ex)
             {
-                return ex.Message;
+                return ServiceActionResult.Failed(ex.Message);
             }
         }
 
@@ -514,23 +509,56 @@ namespace TopSpeed.Server.Service
             return ex.InnerException is Win32Exception win32 && win32.NativeErrorCode == ERROR_ACCESS_DENIED;
         }
 
-        private static string NeedsAdministrator()
+        /// <summary>
+        /// A failure known by its number, which is Windows' own where it has one. The number is
+        /// also what the process ends with, so that a copy started for its rights, whose window
+        /// is hidden, can still have its reason told by the copy somebody is looking at.
+        /// </summary>
+        private static ServiceActionResult Failure(int code)
         {
-            return LocalizationService.Translate(LocalizationService.Mark(
-                "Installing and controlling services needs administrator rights."));
+            return ServiceActionResult.Failed(MessageFor(code), Math.Max(code, 1));
         }
 
-        private static string LastErrorMessage()
+        /// <summary>
+        /// The manager wraps every refusal in the same exception. Which one it was is inside.
+        /// </summary>
+        internal static ServiceActionResult Failure(InvalidOperationException ex)
         {
-            return ErrorMessage(Marshal.GetLastWin32Error());
+            return ex.InnerException is Win32Exception win32
+                ? Failure(win32.NativeErrorCode)
+                : ServiceActionResult.Failed(ex.Message);
         }
 
-        private static string ErrorMessage(int error)
+        /// <summary>
+        /// Why a copy of this program that did one thing and ended with this did not do it, or
+        /// null when the code does not say: one is every failure with no number of its own, and
+        /// a negative one is a process that crashed or was ended.
+        /// </summary>
+        internal static string? ExplainExitCode(int code)
         {
-            if (error == ERROR_ACCESS_DENIED)
-                return NeedsAdministrator();
+            return code > 1 ? MessageFor(code) : null;
+        }
 
-            return new Win32Exception(error).Message;
+        private static string MessageFor(int code)
+        {
+            return code switch
+            {
+                ERROR_SERVICE_EXISTS => LocalizationService.Translate(LocalizationService.Mark(
+                    "A service is already installed for this folder.")),
+                ERROR_SERVICE_DOES_NOT_EXIST => LocalizationService.Translate(LocalizationService.Mark(
+                    "No service is installed for this folder.")),
+                ERROR_SERVICE_MARKED_FOR_DELETE => LocalizationService.Translate(LocalizationService.Mark(
+                    "A service for this folder is still being removed. Close the Services window if it is open, then try again.")),
+                FailedFolderInUse => LocalizationService.Translate(LocalizationService.Mark(
+                    "A server is already running from this folder, so the service cannot start as well. Stop that server first, and then start the service.")),
+                FailedToFinishStarting => LocalizationService.Translate(LocalizationService.Mark(
+                    "The service did not finish starting. Check the server log in its folder.")),
+                FailedToStopInTime => LocalizationService.Translate(LocalizationService.Mark(
+                    "The service did not stop in time.")),
+                FailedToGrantFolderAccess => LocalizationService.Translate(LocalizationService.Mark(
+                    "The service was installed, but this account could not give it write access to the server folder. The service will not be able to save settings or updates until that is granted.")),
+                _ => new Win32Exception(code).Message
+            };
         }
 
         private const int SC_MANAGER_CONNECT = 0x0001;
@@ -583,6 +611,13 @@ namespace TopSpeed.Server.Service
         private const int ERROR_SERVICE_DOES_NOT_EXIST = 1060;
         private const int ERROR_SERVICE_MARKED_FOR_DELETE = 1072;
         private const int ERROR_SERVICE_EXISTS = 1073;
+
+        // Failures Windows has no number for. The bit is the one it leaves to applications, so
+        // none of these can be taken for one of its own.
+        private const int FailedFolderInUse = 0x20000001;
+        private const int FailedToFinishStarting = 0x20000002;
+        private const int FailedToStopInTime = 0x20000003;
+        private const int FailedToGrantFolderAccess = 0x20000004;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SERVICE_DESCRIPTION

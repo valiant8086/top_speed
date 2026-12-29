@@ -48,7 +48,7 @@ namespace TopSpeed.Server.Control
 
             UpdateHandoff.TryBecome("/bin/sh", "-c", BuildScript(directory, program));
 
-            Say(LocalizationService.Mark("The server did not come back. Run the program again to check on it."));
+            Say(LocalizationService.Mark("The server is updating. Run the program again once it is back."));
         }
 
         /// <summary>

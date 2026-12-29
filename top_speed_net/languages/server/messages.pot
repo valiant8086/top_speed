@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 20:15-0500\n"
+"POT-Creation-Date: 2026-12-29 05:46-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -138,6 +138,7 @@ msgid ""
 "this one is not allowed to control it. Use the account that started it."
 msgstr ""
 
+#: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
 #: top_speed_net/TopSpeed.Server/Service/WindowsManager.cs
 msgid ""
 "A server is already running from this folder, so the service cannot start as "
@@ -150,6 +151,7 @@ msgid ""
 "if it is open, then try again."
 msgstr ""
 
+#: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
 #: top_speed_net/TopSpeed.Server/Service/WindowsManager.cs
 msgid "A service is already installed for this folder."
 msgstr ""
@@ -191,11 +193,13 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Control/Client.cs
 #: top_speed_net/TopSpeed.Server/Control/Listener.cs
-msgid "Another instance is already attached to this service."
+msgid "Another instance is already attached to this server."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.cs
-msgid "Another server is already running from this folder."
+msgid ""
+"Another server is already running from this folder. To control it, run the "
+"program again with no options."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Program.Args.cs
@@ -419,6 +423,10 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Control/Listener.cs
 msgid "Control session attached to server."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Control/Listener.cs
+msgid "Control session detached from server."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Runner.cs
@@ -727,9 +735,10 @@ msgid "Ignoring unknown packet command {0} from {1}."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Commands/Host.cs
+#, csharp-format
 msgid ""
-"Install or control this server as a system service. Add install, uninstall, "
-"start, stop, restart or status to skip the menu."
+"Install or control this server as a system service. To skip the menu, add "
+"one of these words: {0}."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Service/Commands.cs
@@ -750,10 +759,6 @@ msgstr ""
 #: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
 #, csharp-format
 msgid "Installed the service {0}, running as {1}. It starts with the machine."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Service/WindowsManager.cs
-msgid "Installing and controlling services needs administrator rights."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Scheduler.cs
@@ -819,6 +824,7 @@ msgid "Invalid numeric value '{0}' for key '{1}'."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Commands/Input.cs
+#: top_speed_net/TopSpeed.Server/Service/Menu.cs
 msgid "Invalid option number."
 msgstr ""
 
@@ -1016,10 +1022,6 @@ msgstr ""
 msgid "Laps must be between 1 and 500."
 msgstr ""
 
-#: top_speed_net/TopSpeed.Server/Service/Menu.cs
-msgid "Left running. The service was not started."
-msgstr ""
-
 #: top_speed_net/TopSpeed.Shared/Vehicles/Parsing/Types.cs
 #, csharp-format
 msgid "Line {0}: {1}"
@@ -1162,12 +1164,6 @@ msgid "No changes were listed for this update."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Commands/Host.cs
-msgid ""
-"No console is attached. Server commands are available by attaching to this "
-"server."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Commands/Host.cs
 msgid "No languages are available."
 msgstr ""
 
@@ -1175,6 +1171,7 @@ msgstr ""
 msgid "No server is running from this folder."
 msgstr ""
 
+#: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
 #: top_speed_net/TopSpeed.Server/Service/WindowsManager.cs
 msgid "No service is installed for this folder."
 msgstr ""
@@ -1193,6 +1190,12 @@ msgid ""
 "Note that if this runs as a service on Windows it cannot log outside the "
 "server folder. A name or relative path goes next to the server program; an "
 "absolute path is used as written."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Service/Commands.cs
+msgid ""
+"On Linux the server can only be a service where the system uses systemd, and "
+"this one does not."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Network/Services/Room/Host/Rules.cs
@@ -1252,6 +1255,13 @@ msgstr ""
 #: top_speed_net/TopSpeed.Server/Network/Services/Session/Players/Core.cs
 #, csharp-format
 msgid "Player {0}"
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Service/Menu.cs
+#, csharp-format
+msgid ""
+"Players connected: {0}. They will be disconnected until the service comes "
+"online. Proceed? (y/n)"
 msgstr ""
 
 #: top_speed_net/TopSpeed.Shared/Vehicles/Catalog/Data.cs
@@ -1767,14 +1777,6 @@ msgstr ""
 msgid "That did not finish."
 msgstr ""
 
-#: top_speed_net/TopSpeed.Server/Service/Menu.cs
-msgid "That is not one of the choices."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Control/Listener.cs
-msgid "The control session detached."
-msgstr ""
-
 #: top_speed_net/TopSpeed.Server/Network/Services/Room/Control.cs
 msgid "The current game is already paused."
 msgstr ""
@@ -1792,10 +1794,6 @@ msgstr ""
 msgid "The pending update is no longer offered and has been dropped."
 msgstr ""
 
-#: top_speed_net/TopSpeed.Server/Control/Client.cs
-msgid "The program answering on this folder is not a TopSpeed server."
-msgstr ""
-
 #: top_speed_net/TopSpeed.Shared/Protocol/TrackPackages/Build/Errors.cs
 msgid "The selected custom track is invalid."
 msgstr ""
@@ -1804,8 +1802,11 @@ msgstr ""
 msgid "The server closed the connection."
 msgstr ""
 
-#: top_speed_net/TopSpeed.Server/Control/Reattach.cs
-msgid "The server did not come back. Run the program again to check on it."
+#: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
+msgid ""
+"The server folder belongs to an account that does not exist on this "
+"computer, so there is no account for the service to run as. Change the owner "
+"of the folder to the account that should run the server, then try again."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Service/Menu.cs
@@ -1822,6 +1823,7 @@ msgid "The server is shutting down to install an update."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Control/Client.cs
+#: top_speed_net/TopSpeed.Server/Control/Reattach.cs
 msgid "The server is updating. Run the program again once it is back."
 msgstr ""
 
@@ -1834,10 +1836,6 @@ msgstr ""
 #: top_speed_net/TopSpeed.Server/Service/WindowsManager.cs
 #, csharp-format
 msgid "The server program was not found at {0}."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Control/Listener.cs
-msgid "The server refused to attach this instance."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Service/Commands.cs
@@ -1871,6 +1869,7 @@ msgstr ""
 msgid "The service has been removed."
 msgstr ""
 
+#: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
 #: top_speed_net/TopSpeed.Server/Service/WindowsManager.cs
 msgid "The service is already running."
 msgstr ""
@@ -1904,8 +1903,8 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Handoff.cs
 msgid ""
-"The update could not be started, so nothing was changed. Try again with "
-"update."
+"The update could not be started, so nothing was changed. Run the server "
+"again, then type \"update\" to try again."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Service.cs
@@ -1943,14 +1942,6 @@ msgstr ""
 msgid "This game room is unavailable because it is full."
 msgstr ""
 
-#: top_speed_net/TopSpeed.Server/Service/UnixManager.cs
-msgid ""
-"This has to know which account the service will run as, and it cannot be "
-"root: a server running as root leaves files behind that its own owner cannot "
-"replace when it updates. Run it with sudo from the account that owns the "
-"server folder rather than logged in as root."
-msgstr ""
-
 #: top_speed_net/TopSpeed.Server/Service/Commands.cs
 msgid "This needs administrator rights."
 msgstr ""
@@ -1986,23 +1977,13 @@ msgid "This server is full."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Service/Menu.cs
-msgid ""
-"This server is the service, so it cannot install or control itself. Run the "
-"server program from its own folder and use its service menu, which can ask "
-"for the rights this needs."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Service/Menu.cs
-#, csharp-format
-msgid ""
-"This will drop {0} connected players until the service comes online. "
-"Proceed? (y/n)"
+msgid "This server is still running. The service was not started."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Commands/Host.cs
 msgid ""
-"To update once no players are connected, type update. To update immediately, "
-"type update --force."
+"To update once no players are connected, type \"update\". To update "
+"immediately, type \"update --force\"."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Shared/Vehicles/Parsing/Core/Load/Sections.cs
@@ -2246,8 +2227,8 @@ msgstr ""
 #, csharp-format
 msgid ""
 "Update failed. The download for version {0} is still not available after {1} "
-"attempts. This can happen if that build did not finish. Type update to try "
-"again."
+"attempts. This can happen if that build did not finish. Type \"update\" to "
+"try again."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Scheduler.cs
@@ -2258,8 +2239,15 @@ msgstr ""
 #: top_speed_net/TopSpeed.Server/Commands/Host.cs
 #, csharp-format
 msgid ""
-"Update {0} is scheduled and will install once the {1} connected players "
-"disconnect. Type \"update --force\" to install it now."
+"Update {0} is scheduled and will be tried again within the hour. Type "
+"\"update --force\" to install it now."
+msgstr ""
+
+#: top_speed_net/TopSpeed.Server/Commands/Host.cs
+#, csharp-format
+msgid ""
+"Update {0} is scheduled and will install once no players are connected. "
+"Players connected: {1}. Type \"update --force\" to install it now."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Runner.cs
@@ -2298,7 +2286,7 @@ msgstr ""
 #, csharp-format
 msgid ""
 "Version {0} could not be installed because it is no longer offered. Version "
-"{1} is available instead. Type update to install it."
+"{1} is available instead. Type \"update\" to see what has changed."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Scheduler.cs
@@ -2317,7 +2305,7 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Scheduler.cs
 #, csharp-format
-msgid "Version {0} is available. Type update to see what has changed."
+msgid "Version {0} is available. Type \"update\" to see what has changed."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Updates/Scheduler.cs
@@ -2388,13 +2376,6 @@ msgstr ""
 
 #: top_speed_net/TopSpeed.Server/Control/WindowsReattach.cs
 msgid "When the update is done, the server will start again in this window."
-msgstr ""
-
-#: top_speed_net/TopSpeed.Server/Service/Commands.cs
-msgid ""
-"Whether this folder is installed as a service is answered by the system "
-"rather than by the server: run systemctl status on Linux, or launchctl print "
-"on macOS, with the name the install reported."
 msgstr ""
 
 #: top_speed_net/TopSpeed.Shared/Vehicles/Catalog/Data.cs

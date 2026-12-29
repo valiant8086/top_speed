@@ -100,12 +100,13 @@ namespace TopSpeed.Server.Service
             // Said whatever was asked for, because it is the one thing here that can be answered
             // without rights and it is very often what somebody wanted anyway. Somebody who typed
             // stop wants to know whether it is running rather more than they want to be told no.
-            var status = ServiceCommands.Describe(ServiceManagers.ForCurrentPlatform().Query(directory), directory);
+            var found = ServiceManagers.ForCurrentPlatform().Query(directory);
+            var status = ServiceCommands.Describe(found);
 
             // And nothing more, when status is all that was asked for. Following it with a
             // command to run would be answering a question nobody had, about rights this did not
-            // need.
-            if (named && action == ServiceAction.Status)
+            // need. Nor where there is no having a service at all, which root would not change.
+            if ((named && action == ServiceAction.Status) || found.State == ServiceInstallState.Unsupported)
                 return status;
 
             // No verb means the menu was asked for, and install is what somebody opening it
@@ -113,7 +114,10 @@ namespace TopSpeed.Server.Service
             return status + "\n" + ServiceCommands.RootNeeded(directory, named ? action : ServiceAction.Install);
         }
 
-        private static bool TryParseVerb(string verb, out ServiceAction action)
+        /// <summary>The words understood after "service", as they are typed in every language.</summary>
+        internal static readonly string[] Verbs = { "install", "uninstall", "start", "stop", "restart", "status" };
+
+        internal static bool TryParseVerb(string verb, out ServiceAction action)
         {
             switch (verb.ToLowerInvariant())
             {
@@ -148,7 +152,7 @@ namespace TopSpeed.Server.Service
             while (true)
             {
                 ConsoleSink.WriteLine(LocalizationService.Mark("Service:"));
-                ConsoleSink.WriteLine(ServiceCommands.Describe(manager.Query(directory), directory));
+                ConsoleSink.WriteLine(ServiceCommands.Describe(manager.Query(directory)));
 
                 ConsoleSink.WriteLine(LocalizationService.Mark("1. Install"));
                 ConsoleSink.WriteLine(LocalizationService.Mark("2. Uninstall"));
@@ -186,7 +190,7 @@ namespace TopSpeed.Server.Service
                         action = ServiceAction.Restart;
                         break;
                     default:
-                        ConsoleSink.WriteLine(LocalizationService.Mark("That is not one of the choices."));
+                        ConsoleSink.WriteLine(LocalizationService.Mark("Invalid option number."));
                         continue;
                 }
 
@@ -204,11 +208,10 @@ namespace TopSpeed.Server.Service
         {
             if (ServiceRuntime.IsRunningAsService)
             {
-                // Reached only by something speaking to a service directly, since a window
-                // attached to one answers the service command itself rather than passing it on.
-                // A consent prompt would have nowhere to appear, so say who can be asked.
-                ConsoleSink.WriteLine(LocalizationService.Mark(
-                    "This server is the service, so it cannot install or control itself. Run the server program from its own folder and use its service menu, which can ask for the rights this needs."));
+                // Reached only by something other than this program speaking to a service
+                // directly, since a window attached to one answers the service command itself
+                // rather than passing it on. A service has no business controlling itself, and
+                // a consent prompt would have nowhere to appear.
                 return false;
             }
 
@@ -221,11 +224,8 @@ namespace TopSpeed.Server.Service
                 // discussing when there is a service to hand the folder to and it is not already
                 // holding it. Both of these answer in one line and neither is worth a question.
                 //
-                // Unsupported belongs with them, and did not use to. It is what systemd and
-                // launchd report, since neither is asked, and a handover cannot be carried out
-                // against an answer of "I do not know": this would stop the running server, print
-                // a command nobody had run, wait a minute for a service that was never started,
-                // and report that nothing is running. Which was true, and its own doing.
+                // Unsupported belongs with them: there is no service to be had there, so nothing
+                // to hand the folder to.
                 var pointless = status.State == ServiceInstallState.NotInstalled
                     || status.State == ServiceInstallState.Unsupported
                     || (action == ServiceAction.Start && status.State == ServiceInstallState.Running);
@@ -271,7 +271,7 @@ namespace TopSpeed.Server.Service
         {
             if (!AgreedToDisconnectPlayers(countPlayers))
             {
-                ConsoleSink.WriteLine(LocalizationService.Mark("Left running. The service was not started."));
+                ConsoleSink.WriteLine(LocalizationService.Mark("This server is still running. The service was not started."));
                 return false;
             }
 
@@ -307,7 +307,7 @@ namespace TopSpeed.Server.Service
                 return true;
 
             return Confirm(LocalizationService.Format(
-                LocalizationService.Mark("This will drop {0} connected players until the service comes online. Proceed? (y/n)"),
+                LocalizationService.Mark("Players connected: {0}. They will be disconnected until the service comes online. Proceed? (y/n)"),
                 players));
         }
 

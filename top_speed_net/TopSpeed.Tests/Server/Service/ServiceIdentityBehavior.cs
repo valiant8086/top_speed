@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using FluentAssertions;
 using TopSpeed.Server.Control;
+using TopSpeed.Server.Config;
 using TopSpeed.Server.Service;
 using Xunit;
 
@@ -124,7 +125,8 @@ namespace TopSpeed.Tests.Server.Service
             Directory.CreateDirectory(empty);
             try
             {
-                ServiceIdentity.ReadConfiguredPort(empty).Should().Be(0);
+                ServerSettingsPeek.ReadPort(empty).Should().Be(0);
+                ServerSettingsPeek.ReadLanguage(empty).Should().BeNull();
             }
             finally
             {
@@ -133,15 +135,16 @@ namespace TopSpeed.Tests.Server.Service
         }
 
         [Fact]
-        public void The_configured_port_is_read_without_writing_a_settings_file()
+        public void Settings_are_read_without_writing_a_settings_file()
         {
             var folder = Path.Combine(Path.GetTempPath(), "topspeed-tests-" + Guid.NewGuid().ToString("n"));
             Directory.CreateDirectory(folder);
             try
             {
-                File.WriteAllText(Path.Combine(folder, "settings.json"), "{\"port\": 40100}");
+                File.WriteAllText(Path.Combine(folder, "settings.json"), "{\"Language\": \"pt-BR\", \"port\": 40100}");
 
-                ServiceIdentity.ReadConfiguredPort(folder).Should().Be(40100);
+                ServerSettingsPeek.ReadPort(folder).Should().Be(40100);
+                ServerSettingsPeek.ReadLanguage(folder).Should().Be("pt-BR");
 
                 // Reading must not have created or rewritten anything: doing so while elevated
                 // would leave the server a file its own account may not be able to write later.

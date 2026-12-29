@@ -55,7 +55,7 @@ namespace TopSpeed.Server.Updates
         private static readonly TimeSpan PlayerPollInterval = TimeSpan.FromSeconds(5);
 
         private readonly RaceServer _server;
-        private readonly ServerUpdateRunner _updater;
+        private volatile ServerUpdateRunner _updater;
         private readonly Logger _logger;
         private readonly Action _requestShutdown;
         private readonly StartupUpdateMode _mode;
@@ -143,6 +143,31 @@ namespace TopSpeed.Server.Updates
         }
 
         public StartupUpdateMode Mode => _mode;
+
+        /// <summary>
+        /// Looks for and installs updates with this from now on, for when the architecture to
+        /// download has been changed. Whatever was found before names a download for the old one,
+        /// so an offer is let go of and an approved install is looked up again at once.
+        /// </summary>
+        public void UseUpdater(ServerUpdateRunner updater)
+        {
+            _updater = updater ?? throw new ArgumentNullException(nameof(updater));
+
+            lock (_gate)
+            {
+                if (_state == UpdateSchedulerState.Offered)
+                {
+                    ResetCycle();
+                    ArmDaily();
+                }
+                else if (_state == UpdateSchedulerState.PendingInstall)
+                {
+                    _nextDueUtc = DateTime.UtcNow;
+                }
+            }
+
+            _wake.Set();
+        }
 
         public void Start()
         {
@@ -232,6 +257,12 @@ namespace TopSpeed.Server.Updates
                 switch (result.Outcome)
                 {
                     case ServerUpdateCheckOutcome.UpToDate:
+                        // The version was withdrawn, or another copy of the server already
+                        // applied it. Somebody asked for that install, so its going is said
+                        // whichever check finds it out.
+                        if (_state == UpdateSchedulerState.PendingInstall)
+                            announcement = LocalizationService.Mark("The pending update is no longer offered and has been dropped.");
+
                         ResetCycle();
                         ArmDaily();
                         break;
@@ -310,7 +341,7 @@ namespace TopSpeed.Server.Updates
                             // before rather than skipped past. What notify buys is the sentence.
                             ArmDaily();
                             announcement = LocalizationService.Format(
-                                LocalizationService.Mark("Version {0} is available. Type update to see what has changed."),
+                                LocalizationService.Mark("Version {0} is available. Type \"update\" to see what has changed."),
                                 result.Update.VersionText);
                         }
 
@@ -472,7 +503,8 @@ namespace TopSpeed.Server.Updates
             }
         }
 
-        private void Tick()
+        /// <summary>One look at whatever is due. Reachable so it can be checked without the waits between.</summary>
+        internal void Tick()
         {
             UpdateSchedulerState state;
             bool due;
@@ -590,18 +622,14 @@ namespace TopSpeed.Server.Updates
                         PerformInstall(approved, showProgress: false);
                     return;
 
-                case ServerUpdateCheckOutcome.UpToDate:
-                    // The version was withdrawn, or another copy of the server already applied it.
+                case ServerUpdateCheckOutcome.Failed:
+                    // The server is empty and the install still approved, so without a pause the
+                    // next look at the player count, seconds away, would ask all over again.
                     lock (_gate)
                     {
-                        ResetCycle();
-                        ArmDaily();
+                        ArmRetryAfterFailedInstall();
                     }
 
-                    Announce(LocalizationService.Mark("The pending update is no longer offered and has been dropped."));
-                    return;
-
-                case ServerUpdateCheckOutcome.NotPublished:
                     ApplyCheckResult(result, interactive: false);
                     return;
 
@@ -668,7 +696,7 @@ namespace TopSpeed.Server.Updates
 
             ResetCycle();
             return LocalizationService.Format(
-                LocalizationService.Mark("Version {0} could not be installed because it is no longer offered. Version {1} is available instead. Type update to install it."),
+                LocalizationService.Mark("Version {0} could not be installed because it is no longer offered. Version {1} is available instead. Type \"update\" to see what has changed."),
                 pendingVersion,
                 found.VersionText);
         }
@@ -768,7 +796,7 @@ namespace TopSpeed.Server.Updates
                 ResetCycle();
                 ArmDaily();
                 return LocalizationService.Format(
-                    LocalizationService.Mark("Update failed. The download for version {0} is still not available after {1} attempts. This can happen if that build did not finish. Type update to try again."),
+                    LocalizationService.Mark("Update failed. The download for version {0} is still not available after {1} attempts. This can happen if that build did not finish. Type \"update\" to try again."),
                     version,
                     UpdateRetrySchedule.MaxAttempts);
             }

@@ -12,8 +12,8 @@ namespace TopSpeed.Protocol
         // Server release version used by updater checks and packaging.
         public const ushort ServerYear = 2026;
         public const byte ServerMonth = 12;
-        public const byte ServerDay = 16;
-        public const byte ServerRevision = 3;
+        public const byte ServerDay = 29;
+        public const byte ServerRevision = 1;
     }
 
     // Edit protocol compatibility values here (network handshake only).

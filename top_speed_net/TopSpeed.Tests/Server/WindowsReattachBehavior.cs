@@ -65,6 +65,35 @@ namespace TopSpeed.Tests.Server
         }
 
         [Fact]
+        public void BothScriptsSayWhichProcessTheyAreBeforeRunningTheProgram()
+        {
+            var restart = WindowsReattach.BuildRestartScript(Folder, Program, 4242, "Press Enter.");
+            foreach (var script in new[] { Script(), restart })
+            {
+                var id = script.IndexOf("$env:" + WindowsReattach.ScriptIdVariable + " = $PID\n", StringComparison.Ordinal);
+                id.Should().BePositive();
+                script.IndexOf("& '", StringComparison.Ordinal).Should().BeGreaterThan(id);
+            }
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData("300", true)]
+        [InlineData("200", false)]
+        public void OnlyOurOwnScriptMaySitInTheConsoleAsTheParent(string? scriptId, bool takesKeyboard)
+        {
+            WindowsReattach.ParentWillTakeKeyboard(new uint[] { 100, 200 }, 200, scriptId).Should().Be(takesKeyboard);
+        }
+
+        [Fact]
+        public void AParentOutsideTheConsoleNeverTakesTheKeyboard()
+        {
+            // 300 is a screen reader or the like: attached, but not what started the program.
+            WindowsReattach.ParentWillTakeKeyboard(new uint[] { 100, 300 }, 200, null).Should().BeFalse();
+        }
+
+        [Fact]
         public void AWindowThatCouldNotAttachWaitsToBeClosed()
         {
             Script().Should().EndWith(

@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using TopSpeed.Localization;
+using TopSpeed.Server.Control;
 
 namespace TopSpeed.Server.Service
 {
@@ -23,11 +25,8 @@ namespace TopSpeed.Server.Service
         /// <summary>
         /// What the system says about this folder's service.
         ///
-        /// Answerable on Linux and not on macOS, which is an asymmetry worth the trouble rather
-        /// than one to hide. systemctl reports whether a unit is enabled and whether it is
-        /// running without any rights at all, so a server nobody elevated can still say where
-        /// things stand. launchctl print needs root to read the system domain, so on macOS there
-        /// is nothing to ask and the answer stays a signpost.
+        /// Neither system needs any rights for this. systemctl and launchctl both describe a
+        /// service to whoever asks, so a server nobody elevated can still say where things stand.
         ///
         /// Registration is read from the file rather than from the manager. It is the same
         /// question with a cheaper answer, it needs no process, and it tells an unloaded unit
@@ -38,7 +37,19 @@ namespace TopSpeed.Server.Service
             var name = UnitNameFor(directory);
 
             if (OperatingSystem.IsMacOS())
-                return new ServiceStatus(ServiceInstallState.Unsupported, name, false);
+            {
+                if (!File.Exists(SystemUnitPath(name)))
+                    return new ServiceStatus(ServiceInstallState.NotInstalled, name, false);
+
+                // The job always starts with the machine: the file says so, and launchd reads it
+                // on the way up whether or not somebody has stopped the service since.
+                return new ServiceStatus(
+                    IsLoaded(name, out var description) && LaunchdSaysRunning(description)
+                        ? ServiceInstallState.Running
+                        : ServiceInstallState.Stopped,
+                    name,
+                    true);
+            }
 
             // The documented test for systemd being the thing that booted this machine. Without
             // it systemctl either is not there or answers for nothing, and every reading below
@@ -75,8 +86,8 @@ namespace TopSpeed.Server.Service
                     location ?? string.Empty));
             }
 
-            if (!Environment.IsPrivilegedProcess)
-                return ServiceActionResult.Failed(ServiceCommands.RootNeeded(directory, ServiceAction.Install));
+            if (CannotBegin(directory, ServiceAction.Install, out var refusal))
+                return refusal;
 
             try
             {
@@ -94,8 +105,8 @@ namespace TopSpeed.Server.Service
 
         public ServiceActionResult Uninstall(string directory)
         {
-            if (!Environment.IsPrivilegedProcess)
-                return ServiceActionResult.Failed(ServiceCommands.RootNeeded(directory, ServiceAction.Uninstall));
+            if (CannotBegin(directory, ServiceAction.Uninstall, out var refusal))
+                return refusal;
 
             try
             {
@@ -113,24 +124,40 @@ namespace TopSpeed.Server.Service
 
         public ServiceActionResult Start(string directory)
         {
+            if (CannotBegin(directory, ServiceAction.Start, out var refusal))
+                return refusal;
+
+            if (Query(directory).State == ServiceInstallState.Running)
+            {
+                return ServiceActionResult.Ok(LocalizationService.Translate(LocalizationService.Mark(
+                    "The service is already running.")));
+            }
+
+            if (ControlTransport.IsServerListening(directory))
+                return ServiceActionResult.Failed(FolderInUse());
+
+            var name = UnitNameFor(directory);
             return OneCommand(
-                directory,
-                ServiceAction.Start,
                 LocalizationService.Mark("The service is running."),
-                OperatingSystem.IsMacOS()
-                    ? new[] { "kickstart", "-k", "system/" + UnitNameFor(directory) }
-                    : new[] { "start", UnitNameFor(directory) });
+                OperatingSystem.IsMacOS() ? LaunchdStart(name, IsLoaded(name, out _)) : new[] { "start", name });
         }
 
         public ServiceActionResult Stop(string directory)
         {
+            if (CannotBegin(directory, ServiceAction.Stop, out var refusal))
+                return refusal;
+
+            var name = UnitNameFor(directory);
+            if (OperatingSystem.IsMacOS())
+            {
+                return Unload(name, out var output)
+                    ? ServiceActionResult.Ok(LocalizationService.Translate(LocalizationService.Mark("The service is stopped.")))
+                    : ServiceActionResult.Failed(output);
+            }
+
             return OneCommand(
-                directory,
-                ServiceAction.Stop,
                 LocalizationService.Mark("The service is stopped."),
-                OperatingSystem.IsMacOS()
-                    ? new[] { "bootout", "system/" + UnitNameFor(directory) }
-                    : new[] { "stop", UnitNameFor(directory) });
+                new[] { "stop", name });
         }
 
         /// <summary>
@@ -140,36 +167,147 @@ namespace TopSpeed.Server.Service
         /// </summary>
         public ServiceActionResult Restart(string directory)
         {
+            if (CannotBegin(directory, ServiceAction.Restart, out var refusal))
+                return refusal;
+
+            if (Query(directory).State != ServiceInstallState.Running && ControlTransport.IsServerListening(directory))
+                return ServiceActionResult.Failed(FolderInUse());
+
+            var name = UnitNameFor(directory);
             return OneCommand(
-                directory,
-                ServiceAction.Restart,
                 LocalizationService.Mark("The service is running."),
-                OperatingSystem.IsMacOS()
-                    ? new[] { "kickstart", "-k", "system/" + UnitNameFor(directory) }
-                    : new[] { "restart", UnitNameFor(directory) });
+                OperatingSystem.IsMacOS() ? LaunchdRestart(name, IsLoaded(name, out _)) : new[] { "restart", name });
         }
 
         /// <summary>
-        /// Runs one manager command when root is already held, and otherwise says what to run to
-        /// get here with it.
+        /// What stands in the way of an action before any of it is tried. Rights come last, so
+        /// that nobody is sent off to get them only to be told there was nothing to do.
         ///
-        /// What it names is this program and its own flag, rather than the systemctl or launchctl
-        /// line underneath. Those differ per system and per action, and knowing them is the thing
-        /// somebody came to the service command to avoid.
+        /// For want of root it names this program and its own flag, rather than the systemctl or
+        /// launchctl line underneath. Those differ per system and per action, and knowing them is
+        /// the thing somebody came to the service command to avoid.
         /// </summary>
-        private static ServiceActionResult OneCommand(
-            string directory,
-            ServiceAction action,
-            string doneMessage,
-            string[] arguments)
+        private bool CannotBegin(string directory, ServiceAction action, out ServiceActionResult refusal)
         {
-            if (!Environment.IsPrivilegedProcess)
-                return ServiceActionResult.Failed(ServiceCommands.RootNeeded(directory, action));
+            var status = Query(directory);
 
+            if (status.State == ServiceInstallState.Unsupported)
+            {
+                refusal = ServiceActionResult.Failed(ServiceCommands.Describe(status));
+                return true;
+            }
+
+            if (action != ServiceAction.Install && !status.IsInstalled)
+            {
+                refusal = ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
+                    "No service is installed for this folder.")));
+                return true;
+            }
+
+            // One that is installed and not running is written out again, which is how an install
+            // that stopped partway is finished.
+            if (action == ServiceAction.Install && status.State == ServiceInstallState.Running)
+            {
+                refusal = ServiceActionResult.Failed(LocalizationService.Translate(LocalizationService.Mark(
+                    "A service is already installed for this folder.")));
+                return true;
+            }
+
+            if (!Environment.IsPrivilegedProcess)
+            {
+                refusal = ServiceActionResult.Failed(ServiceCommands.RootNeeded(directory, action));
+                return true;
+            }
+
+            refusal = ServiceActionResult.Ok(string.Empty);
+            return false;
+        }
+
+        /// <summary>
+        /// Only one server may run from a folder. Neither system would say so: both report a
+        /// start as done once the process exists, and then go on starting one that finds the
+        /// folder taken and leaves, over and over.
+        /// </summary>
+        private static string FolderInUse()
+        {
+            return LocalizationService.Translate(LocalizationService.Mark(
+                "A server is already running from this folder, so the service cannot start as well. Stop that server first, and then start the service."));
+        }
+
+        private static ServiceActionResult OneCommand(string doneMessage, string[] arguments)
+        {
             return Run(ManagerProgram(), arguments, out var output)
                 ? ServiceActionResult.Ok(LocalizationService.Translate(doneMessage))
                 : ServiceActionResult.Failed(output);
         }
+
+        /// <summary>
+        /// Starting on macOS depends on whether launchd still knows the job. Stopping one there
+        /// means unloading it, since anything less is started straight back up, and an unloaded
+        /// job cannot be kickstarted: it has to be loaded, which starts it. A loaded one is
+        /// kickstarted without -k, which would kill a server that is already running.
+        /// </summary>
+        internal static string[] LaunchdStart(string name, bool loaded)
+        {
+            return loaded
+                ? new[] { "kickstart", "system/" + name }
+                : new[] { "bootstrap", "system", LaunchdJobPath(name) };
+        }
+
+        internal static string[] LaunchdRestart(string name, bool loaded)
+        {
+            return loaded
+                ? new[] { "kickstart", "-k", "system/" + name }
+                : LaunchdStart(name, loaded: false);
+        }
+
+        private static bool IsLoaded(string name, out string description)
+        {
+            return Run(ManagerProgram(), new[] { "print", "system/" + name }, out description);
+        }
+
+        /// <summary>
+        /// Whether launchctl print describes a job whose process is running. The first state in
+        /// it is the job's own; the ones after belong to the endpoints inside it.
+        /// </summary>
+        internal static bool LaunchdSaysRunning(string description)
+        {
+            foreach (var line in description.Split('\n'))
+            {
+                var text = line.Trim();
+                if (text.StartsWith("state = ", StringComparison.Ordinal))
+                    return string.Equals(text, "state = running", StringComparison.Ordinal);
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Unloads a launchd job and waits for it to have gone. Judged by whether it is still
+        /// there rather than by what bootout answers, which is an error both for a job that was
+        /// not loaded and for one that is still shutting down.
+        /// </summary>
+        private static bool Unload(string name, out string output)
+        {
+            output = string.Empty;
+            if (!IsLoaded(name, out _))
+                return true;
+
+            Run(ManagerProgram(), new[] { "bootout", "system/" + name }, out output);
+
+            var deadline = DateTime.UtcNow + UnloadLimit;
+            while (IsLoaded(name, out _))
+            {
+                if (DateTime.UtcNow >= deadline)
+                    return false;
+
+                Thread.Sleep(200);
+            }
+
+            return true;
+        }
+
+        private static readonly TimeSpan UnloadLimit = TimeSpan.FromSeconds(30);
 
         /// <summary>
         /// The whole install, root already in hand.
@@ -188,16 +326,26 @@ namespace TopSpeed.Server.Service
             var systemPath = SystemUnitPath(name);
             File.WriteAllText(systemPath, UnitTextFor(directory, owner));
 
-            foreach (var command in LoadCommands(name, systemPath))
+            // A server already open from this folder would only be got in the way of, so the
+            // service is left to start with the machine, or when somebody asks for it.
+            var startNow = !ControlTransport.IsServerListening(directory);
+
+            // Installed before and not running, so launchd may still hold what the file used to say.
+            if (OperatingSystem.IsMacOS() && !Unload(name, out var unloadOutput))
+                return ServiceActionResult.Failed(unloadOutput);
+
+            foreach (var command in LoadCommands(name, systemPath, startNow))
             {
                 if (!Run(ManagerProgram(), command, out var output))
                     return ServiceActionResult.Failed(output);
             }
 
-            return ServiceActionResult.Ok(LocalizationService.Format(
+            var installed = LocalizationService.Format(
                 LocalizationService.Mark("Installed the service {0}, running as {1}. It starts with the machine."),
                 name,
-                owner));
+                owner);
+
+            return ServiceActionResult.Ok(startNow ? installed : installed + "\n" + FolderInUse());
         }
 
         private ServiceActionResult UninstallNow(string directory)
@@ -208,8 +356,10 @@ namespace TopSpeed.Server.Service
             // Told to forget it before the file goes, and not failed over: a service already
             // unloaded, or never loaded, answers this with an error and is in exactly the state
             // being asked for. What matters is whether the registration is gone afterwards.
-            foreach (var command in UnloadCommands(name))
-                Run(ManagerProgram(), command, out _);
+            if (OperatingSystem.IsMacOS())
+                Unload(name, out _);
+            else
+                Run(ManagerProgram(), new[] { "disable", "--now", name }, out _);
 
             if (File.Exists(systemPath))
                 File.Delete(systemPath);
@@ -223,7 +373,7 @@ namespace TopSpeed.Server.Service
         }
 
         /// <summary>
-        /// The account the service is to run as, which is never root.
+        /// The account the service is to run as.
         ///
         /// A server running as root writes root owned files into a folder whose owner then cannot
         /// update it, so the account to register is whoever owns the folder. That is asked of the
@@ -231,23 +381,21 @@ namespace TopSpeed.Server.Service
         /// with su registers correctly instead of being turned away with advice to use sudo that
         /// is no use on a machine where sudo was never set up.
         ///
-        /// Root is refused in one case only: where it was arrived at by falling back, having
-        /// failed to learn who owns the folder. Root that owns the folder is the account there
-        /// is, and registering it is right.
+        /// Refused where the system names no owner, which is a folder whose files came from
+        /// another machine and still carry the number of an account this one does not have. No
+        /// other account can be assumed to be able to write there, and a service that cannot
+        /// write to its own folder does not get as far as starting.
         /// </summary>
         private static bool TryOwningUser(string directory, out string owner, out string refusal)
         {
             owner = ServiceIdentity.OwningUserName(directory);
             refusal = string.Empty;
 
-            if (!string.Equals(owner, "root", StringComparison.Ordinal))
-                return true;
-
-            if (string.Equals(ServiceIdentity.FolderOwner(directory), "root", StringComparison.Ordinal))
+            if (ServiceIdentity.FolderOwner(directory) != null)
                 return true;
 
             refusal = LocalizationService.Translate(LocalizationService.Mark(
-                "This has to know which account the service will run as, and it cannot be root: a server running as root leaves files behind that its own owner cannot replace when it updates. Run it with sudo from the account that owns the server folder rather than logged in as root."));
+                "The server folder belongs to an account that does not exist on this computer, so there is no account for the service to run as. Change the owner of the folder to the account that should run the server, then try again."));
             return false;
         }
 
@@ -267,22 +415,31 @@ namespace TopSpeed.Server.Service
         private static string SystemUnitPath(string name)
         {
             return OperatingSystem.IsMacOS()
-                ? "/Library/LaunchDaemons/" + name + ".plist"
+                ? LaunchdJobPath(name)
                 : "/etc/systemd/system/" + name;
         }
 
-        private static string[][] LoadCommands(string name, string systemPath)
+        private static string LaunchdJobPath(string name)
         {
-            return OperatingSystem.IsMacOS()
-                ? new[] { new[] { "bootstrap", "system", systemPath } }
-                : new[] { new[] { "daemon-reload" }, new[] { "enable", "--now", name } };
+            return "/Library/LaunchDaemons/" + name + ".plist";
         }
 
-        private static string[][] UnloadCommands(string name)
+        private static string[][] LoadCommands(string name, string systemPath, bool startNow)
         {
-            return OperatingSystem.IsMacOS()
-                ? new[] { new[] { "bootout", "system/" + name } }
-                : new[] { new[] { "disable", "--now", name } };
+            // launchd starts a job as it loads it, and reads this folder for itself when the
+            // machine starts, so one that is not to start yet is simply not loaded.
+            if (OperatingSystem.IsMacOS())
+            {
+                return startNow
+                    ? new[] { new[] { "bootstrap", "system", systemPath } }
+                    : Array.Empty<string[]>();
+            }
+
+            return new[]
+            {
+                new[] { "daemon-reload" },
+                startNow ? new[] { "enable", "--now", name } : new[] { "enable", name }
+            };
         }
 
         private static string[][] ReloadCommands()
@@ -350,7 +507,7 @@ namespace TopSpeed.Server.Service
 
             var unit = new StringBuilder();
             unit.Append("[Unit]\n");
-            unit.Append("Description=").Append(ServiceIdentity.DisplayNameFor(directory)).Append('\n');
+            unit.Append("Description=").Append(EscapeSpecifiers(ServiceIdentity.DisplayNameFor(directory))).Append('\n');
             // Not merely "network", which is satisfied before an address exists.
             unit.Append("Wants=network-online.target\n");
             unit.Append("After=network-online.target\n\n");
@@ -376,8 +533,9 @@ namespace TopSpeed.Server.Service
             // The argument matters as much as the path. It tells the server something else is
             // managing it, which is what stops the updater from launching a second copy behind
             // this unit's back after an update.
-            unit.Append("ExecStart=").Append(ServiceIdentity.ExecutablePathFor(directory)).Append(" --service\n");
-            unit.Append("WorkingDirectory=").Append(folder).Append('\n');
+            unit.Append("ExecStart=").Append(QuoteForSystemd(ServiceIdentity.ExecutablePathFor(directory))).Append(" --service\n");
+            // Never quoted: this one takes the rest of its line as the path, spaces and all.
+            unit.Append("WorkingDirectory=").Append(EscapeSpecifiers(folder)).Append('\n');
             // The account that owns the folder, so the server can still write its settings, its
             // log and its own updates. Nothing new is created and no password exists.
             unit.Append("User=").Append(owner).Append('\n');
@@ -396,6 +554,20 @@ namespace TopSpeed.Server.Service
             unit.Append("[Install]\n");
             unit.Append("WantedBy=multi-user.target\n");
             return unit.ToString();
+        }
+
+        /// <summary>A path as one word of a systemd command line, whatever the folder is called.</summary>
+        private static string QuoteForSystemd(string path)
+        {
+            return "\"" + EscapeSpecifiers(path)
+                .Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+        }
+
+        /// <summary>systemd fills in things that begin with a percent sign, so one that is meant is doubled.</summary>
+        private static string EscapeSpecifiers(string value)
+        {
+            return value.Replace("%", "%%", StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -425,8 +597,8 @@ namespace TopSpeed.Server.Service
             // The argument tells the server it is being managed, so the updater leaves starting
             // it again to launchd rather than launching a copy launchd knows nothing about.
             var start = "i=0; while [ -e " + Updates.UpdateMarker.FileName +
-                " ] && [ $i -lt " + MarkerWaitSeconds + " ]; do sleep 1; i=$((i+1)); done; exec \"" +
-                ServiceIdentity.ExecutablePathFor(directory) + "\" --service";
+                " ] && [ $i -lt " + MarkerWaitSeconds + " ]; do sleep 1; i=$((i+1)); done; exec " +
+                Updates.UpdateHandoff.Quote(ServiceIdentity.ExecutablePathFor(directory)) + " --service";
             plist.Append("  <key>ProgramArguments</key>\n  <array>\n    <string>/bin/sh</string>\n    <string>-c</string>\n    <string>")
                 .Append(Escape(start))
                 .Append("</string>\n  </array>\n");

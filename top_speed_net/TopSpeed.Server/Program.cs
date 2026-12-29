@@ -19,7 +19,14 @@ namespace TopSpeed.Server
     {
         private static int Main(string[] args)
         {
-            LocalizationBootstrap.Configure("en", LocalizationBootstrap.ServerCatalogGroup);
+            var baseDirectory = AppContext.BaseDirectory;
+
+            // The language set for this folder's server, because most of what is said without
+            // starting one is about it: attaching to it, controlling its service, refusing a
+            // mistyped option. A server reads its own settings again on the way up.
+            LocalizationBootstrap.Configure(
+                ServerSettingsPeek.ReadLanguage(baseDirectory) ?? "en",
+                LocalizationBootstrap.ServerCatalogGroup);
 
             // First of all, because everything below acts on the arguments, and acting on half of
             // a mistyped line is how a slip in a service option became a server started instead.
@@ -52,8 +59,6 @@ namespace TopSpeed.Server
             CommandSessions.UseConsoleSession(ServiceRuntime.IsRunningAsService
                 ? new HeadlessCommandSession()
                 : new ConsoleCommandSession());
-
-            var baseDirectory = AppContext.BaseDirectory;
 
             // Ahead of the attach check, because these act on the service rather than talk to
             // a running server, and a folder whose server is already running is exactly when
@@ -185,7 +190,7 @@ namespace TopSpeed.Server
 
             // Settings are read first so a log file configured there can be honoured, using a
             // throwaway logger that only ever writes to the console.
-            var settingsPath = Path.Combine(AppContext.BaseDirectory, "settings.json");
+            var settingsPath = Path.Combine(baseDirectory, "settings.json");
             var store = new ServerSettingsStore(settingsPath);
             ServerSettings settings;
             using (var bootstrapLogger = new Logger(LogLevel.All, logFilePath: null, writeToConsole: args.Length > 0))
@@ -245,7 +250,6 @@ namespace TopSpeed.Server
 
             LocalizationBootstrap.Configure(settings.Language, LocalizationBootstrap.ServerCatalogGroup);
             ApplyArgumentOverrides(settings, args, logger);
-            store.Save(settings, logger);
 
             // Named here because both halves are only true here: the port has stopped changing,
             // and the language is loaded.
@@ -284,9 +288,13 @@ namespace TopSpeed.Server
             using var control = new ControlListener(baseDirectory, logger, () => DescribeServerStatus(settings));
             if (!control.TryStart())
             {
-                ConsoleSink.WriteLine(LocalizationService.Mark("Another server is already running from this folder."));
+                ConsoleSink.WriteLine(LocalizationService.Mark("Another server is already running from this folder. To control it, run the program again with no options."));
                 return 1;
             }
+
+            // Not before the claim: these are the settings of whichever server has the folder,
+            // and a copy that is turned away has no business changing them.
+            store.Save(settings, logger);
 
             // Holding the claim means no update is in progress: the folder is only handed over
             // once the server that had it has gone. Anything left here was left by an updater
@@ -298,8 +306,12 @@ namespace TopSpeed.Server
             // hold some of each version, which is worth knowing before something behaves oddly.
             if (Updates.UpdateMarker.Clear(baseDirectory))
             {
-                logger.Warning(LocalizationService.Mark(
+                // On the console whatever the log levels are: a server started with no options logs
+                // nothing there, and that is how nearly every server is started.
+                var unfinished = LocalizationService.Translate(LocalizationService.Mark(
                     "An update did not finish, so this folder may hold parts of two versions. Installing the update again will put it right."));
+                ConsoleSink.WriteLine(unfinished);
+                logger.LogToFileOnly(LogLevel.Warning, unfinished);
             }
 
             using var server = new RaceServer(config, logger);

@@ -99,7 +99,7 @@ namespace TopSpeed.Server.Updates
 
             UpdateMarker.Clear(root);
             ConsoleSink.WriteLine(LocalizationService.Mark(
-                "The update could not be started, so nothing was changed. Try again with update."));
+                "The update could not be started, so nothing was changed. Run the server again, then type \"update\" to try again."));
         }
 
         /// <summary>

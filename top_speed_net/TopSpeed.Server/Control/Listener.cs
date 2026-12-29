@@ -222,7 +222,7 @@ namespace TopSpeed.Server.Control
             session.Dispose();
             if (stream != null)
                 Release(stream);
-            _logger.Info(LocalizationService.Mark("The control session detached."));
+            _logger.Info(LocalizationService.Mark("Control session detached from server."));
         }
 
         /// <summary>
@@ -264,15 +264,36 @@ namespace TopSpeed.Server.Control
                 return null;
             }
 
-            _pipeWait ??= listening.WaitForConnectionAsync();
-            if (!_pipeWait.Wait(SliceMilliseconds))
-                return null;
+            try
+            {
+                _pipeWait ??= listening.WaitForConnectionAsync();
+                if (!_pipeWait.Wait(SliceMilliseconds))
+                    return null;
+            }
+            catch (Exception ex)
+            {
+                // A client that came and went before this began waiting leaves the pipe unable to
+                // be waited on again, however often it is tried. Kept, it would fail every slice
+                // for the rest of the server's life with nobody able to attach. The new one is
+                // made before the old is let go, so that the name is never free for the taking.
+                _pipeWait = null;
+                if (!_stop)
+                {
+                    ReplacePipe();
+                    Release(listening);
+                }
 
-            var wait = _pipeWait;
+                throw ex.GetBaseException();
+            }
+
             _pipeWait = null;
-            if (wait.IsFaulted)
-                throw wait.Exception!.GetBaseException();
+            ReplacePipe();
+            return listening;
+        }
 
+        [SupportedOSPlatform("windows")]
+        private void ReplacePipe()
+        {
             _pipe = null;
             try
             {
@@ -286,8 +307,6 @@ namespace TopSpeed.Server.Control
             catch (UnauthorizedAccessException)
             {
             }
-
-            return listening;
         }
 
         /// <summary>
@@ -346,16 +365,12 @@ namespace TopSpeed.Server.Control
                     "This server already has a running instance in another interactive console window. Use that window to control it."));
             }
 
-            // One sentence whether or not the moment it attached is known. Saying since when was
-            // the only reason there were two, and it answers a question nobody asks: what is
-            // wanted is the window, and the time it started does not help find it.
-            if (refusal == AttachRefusal.AlreadyAttached)
-            {
-                return LocalizationService.Translate(LocalizationService.Mark(
-                    "Another instance is already attached to this service."));
-            }
-
-            return LocalizationService.Translate(LocalizationService.Mark("The server refused to attach this instance."));
+            // The only other reason there is. One sentence whether or not the moment it attached
+            // is known. Saying since when was the only reason there were two, and it answers a
+            // question nobody asks: what is wanted is the window, and the time it started does
+            // not help find it.
+            return LocalizationService.Translate(LocalizationService.Mark(
+                "Another instance is already attached to this server."));
         }
     }
 }

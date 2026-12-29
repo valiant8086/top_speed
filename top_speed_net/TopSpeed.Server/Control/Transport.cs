@@ -140,6 +140,20 @@ namespace TopSpeed.Server.Control
         }
 
         /// <summary>
+        /// Whether a server is actually answering for this folder, rather than having left its
+        /// socket file behind when it was killed. Not asked on Windows, where a pipe goes with
+        /// the process that made it and <see cref="EndpointExists"/> already settles it.
+        /// </summary>
+        public static bool IsServerListening(string directory)
+        {
+            if (OperatingSystem.IsWindows())
+                return EndpointExists(directory);
+
+            var path = ControlEndpoint.SocketPathFor(directory);
+            return File.Exists(path) && IsAnythingListening(path);
+        }
+
+        /// <summary>
         /// Creates the listening pipe. The ACL is the access control, so it is built here
         /// rather than left to defaults.
         /// </summary>

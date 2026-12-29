@@ -48,13 +48,11 @@ namespace TopSpeed.Server.Control
 
                 case ControlConnectResult.Busy:
                     WriteLine(LocalizationService.Translate(LocalizationService.Mark(
-                        "Another instance is already attached to this service.")));
+                        "Another instance is already attached to this server.")));
                     return ControlClientOutcome.Refused;
 
                 case ControlConnectResult.Failed:
-                    WriteLine(LocalizationService.Translate(LocalizationService.Mark(
-                        "Could not reach the server running from this folder.")));
-                    return ControlClientOutcome.Failed;
+                    return CouldNotReach();
             }
 
             if (stream == null)
@@ -62,6 +60,13 @@ namespace TopSpeed.Server.Control
 
             using (stream)
                 return Pump(stream, directory);
+        }
+
+        private static ControlClientOutcome CouldNotReach()
+        {
+            WriteLine(LocalizationService.Translate(LocalizationService.Mark(
+                "Could not reach the server running from this folder.")));
+            return ControlClientOutcome.Failed;
         }
 
         private static ControlClientOutcome Pump(Stream stream, string directory)
@@ -90,14 +95,13 @@ namespace TopSpeed.Server.Control
             var greeting = reader.ReadLine();
             if (greeting == null || !greeting.StartsWith(ControlListener.Protocol, StringComparison.Ordinal))
             {
-                WriteLine(LocalizationService.Translate(LocalizationService.Mark(
-                    "The program answering on this folder is not a TopSpeed server.")));
-                return ControlClientOutcome.Failed;
+                // Nearly always a server that was on its way down as this reached it.
+                return CouldNotReach();
             }
 
             var verdict = reader.ReadLine();
             if (verdict == null)
-                return ControlClientOutcome.Failed;
+                return CouldNotReach();
 
             if (verdict.StartsWith("REFUSED", StringComparison.Ordinal))
             {
@@ -111,7 +115,7 @@ namespace TopSpeed.Server.Control
             // and should not say otherwise. The port comes from the settings the server it just
             // reached is running on, which is the one thing this window knows about that server
             // without asking it.
-            var port = Service.ServiceIdentity.ReadConfiguredPort(directory);
+            var port = Config.ServerSettingsPeek.ReadPort(directory);
             ConsoleTitle.Set(port > 0
                 ? LocalizationService.Format(
                     LocalizationService.Mark("{0}, port {1}, attached"), ConsoleTitle.Product, port)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -99,6 +100,53 @@ namespace TopSpeed.Tests.Behavior.Server.Control
             // And then shown the door, so the refused copy can print the reason and exit rather
             // than sit on an open connection.
             ReadLines(second, 1).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void AnInstanceGoneBeforeItWasWaitedForDoesNotShutTheDoorBehindIt()
+        {
+            var folder = NewFolder();
+            var logger = new Logger(LogLevel.None, null, writeToConsole: false);
+
+            // The status is asked for partway through attaching, when the next pipe exists and
+            // nothing is waiting on it yet. A client that comes and goes just then leaves that
+            // pipe unable to be waited on ever again.
+            void ComeAndGo()
+            {
+                using var passing = new NamedPipeClientStream(".", ControlEndpoint.PipeNameFor(folder), PipeDirection.InOut);
+                passing.Connect((int)Patience.TotalMilliseconds);
+            }
+
+            using var listener = new ControlListener(folder, logger, () =>
+            {
+                ComeAndGo();
+                return "status";
+            });
+            listener.TryStart().Should().BeTrue();
+
+            using var first = Connect(folder);
+            ReadLines(first, 3)[1].Should().Be("OK");
+
+            using var next = Connect(folder);
+            ReadLines(next, 3)[1].Should().Be("REFUSED AlreadyAttached", "the server should still be answering");
+        }
+
+        [Fact]
+        public void AStartRefusedBecauseAServerIsHereLeavesItsSettingsAlone()
+        {
+            var folder = NewFolder();
+            var settings = Path.Combine(folder, "settings.json");
+            File.WriteAllText(settings, "{ \"Language\": \"en\", \"Port\": 28640 }");
+
+            var logger = new Logger(LogLevel.None, null, writeToConsole: false);
+            using var running = new ControlListener(folder, logger, () => "status");
+            running.TryStart().Should().BeTrue();
+
+            // The options given on the command line are saved, and a server already running would
+            // take them up at its next restart without anybody having asked it to.
+            using var shutdown = new CancellationTokenSource();
+            global::TopSpeed.Server.Program.RunServer(new[] { "--port", "28699" }, folder, shutdown).Should().Be(1);
+            File.ReadAllText(settings).Should().Contain("28640").And.NotContain("28699");
         }
 
         [Fact]

@@ -44,7 +44,7 @@ namespace TopSpeed.Server.Service
 
             if (action == ServiceAction.Status)
             {
-                ConsoleSink.WriteLine(Describe(manager.Query(directory), directory));
+                ConsoleSink.WriteLine(Describe(manager.Query(directory)));
                 return 0;
             }
 
@@ -62,7 +62,7 @@ namespace TopSpeed.Server.Service
                 return Elevate(action, directory);
 
             ConsoleSink.WriteLine(result.Message);
-            return result.Succeeded ? 0 : 1;
+            return result.ExitCode;
         }
 
         /// <summary>
@@ -102,12 +102,16 @@ namespace TopSpeed.Server.Service
                 // What happened is read back off the service rather than carried between the
                 // two processes. It needs no channel and cannot disagree with the truth, and it
                 // is checked rather than taken on the exit code alone.
+                //
+                // Why it did not happen cannot be read back, and that copy said so where nobody
+                // could see it, so its exit code says which failure it was.
                 var status = ServiceManagers.ForCurrentPlatform().Query(directory);
                 var done = process.ExitCode == 0 && Achieved(action, status);
 
                 ConsoleSink.WriteLine(done
-                    ? Confirm(action, status, directory)
-                    : LocalizationService.Translate(LocalizationService.Mark("That did not finish.")));
+                    ? Confirm(action, status)
+                    : (OperatingSystem.IsWindows() ? WindowsServiceManager.ExplainExitCode(process.ExitCode) : null)
+                        ?? LocalizationService.Translate(LocalizationService.Mark("That did not finish.")));
 
                 return done ? 0 : 1;
             }
@@ -142,7 +146,7 @@ namespace TopSpeed.Server.Service
         /// Everything else is confirmed by describing where it now stands, which is both true
         /// and the thing somebody wanted to know.
         /// </summary>
-        private static string Confirm(ServiceAction action, ServiceStatus status, string directory)
+        private static string Confirm(ServiceAction action, ServiceStatus status)
         {
             if (action == ServiceAction.Uninstall)
             {
@@ -150,7 +154,7 @@ namespace TopSpeed.Server.Service
                     "The service has been removed."));
             }
 
-            return Describe(status, directory);
+            return Describe(status);
         }
 
         /// <summary>
@@ -233,16 +237,14 @@ namespace TopSpeed.Server.Service
             };
         }
 
-        public static string Describe(ServiceStatus status, string directory)
+        public static string Describe(ServiceStatus status)
         {
             switch (status.State)
             {
-                // Asking would mean running systemctl or launchctl, whose answer is only ever
-                // wanted by a person, who can run it themselves and read more than this could
-                // repeat back. Saying so is more use than guessing.
+                // Linux without systemd: a container, or one of the few that use something else.
                 case ServiceInstallState.Unsupported:
                     return LocalizationService.Translate(LocalizationService.Mark(
-                        "Whether this folder is installed as a service is answered by the system rather than by the server: run systemctl status on Linux, or launchctl print on macOS, with the name the install reported."));
+                        "On Linux the server can only be a service where the system uses systemd, and this one does not."));
 
                 case ServiceInstallState.NotInstalled:
                     return LocalizationService.Translate(LocalizationService.Mark("Not installed as a service."));

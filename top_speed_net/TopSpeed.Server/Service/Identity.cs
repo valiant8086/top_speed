@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Text.Json;
 using TopSpeed.Localization;
 using TopSpeed.Server.Control;
 
@@ -105,14 +104,18 @@ namespace TopSpeed.Server.Service
             if (answer == null)
                 return null;
 
-            answer = answer.Trim();
+            return ReadOwner(answer);
+        }
 
-            // An owner with no matching account is reported as the bare number, which names
-            // nobody and would be written into a unit file that then cannot start.
-            if (answer.Length == 0 || answer.All(char.IsDigit))
-                return null;
-
-            return answer;
+        /// <summary>
+        /// The account in what stat answered, or null when it names nobody. An owner with no
+        /// matching account comes back as its bare number on macOS and as UNKNOWN everywhere
+        /// else, and either would be written into a unit file that then cannot start.
+        /// </summary>
+        internal static string? ReadOwner(string answer)
+        {
+            var name = answer.Trim();
+            return name.Length == 0 || name == "UNKNOWN" || name.All(char.IsDigit) ? null : name;
         }
 
         /// <summary>
@@ -255,48 +258,6 @@ namespace TopSpeed.Server.Service
         private static string ExecutableName()
         {
             return OperatingSystem.IsWindows() ? "TopSpeed.Server.exe" : "TopSpeed.Server";
-        }
-
-        /// <summary>
-        /// The configured port, purely for labelling the service in the system's list.
-        ///
-        /// Read straight from the file rather than through the settings store, because the
-        /// store writes a fresh settings file when it finds none, and doing that while elevated
-        /// would leave the server a file its own account may not be able to rewrite later. A
-        /// folder with no settings yet is not worth failing over, so it reports nothing.
-        /// </summary>
-        public static int ReadConfiguredPort(string directory)
-        {
-            try
-            {
-                var path = Path.Combine(DisplayPath(directory), "settings.json");
-                if (!File.Exists(path))
-                    return 0;
-
-                using var document = JsonDocument.Parse(File.ReadAllText(path));
-                foreach (var property in document.RootElement.EnumerateObject())
-                {
-                    if (string.Equals(property.Name, "port", StringComparison.OrdinalIgnoreCase)
-                        && property.Value.TryGetInt32(out var port))
-                    {
-                        return port;
-                    }
-                }
-
-                return 0;
-            }
-            catch (JsonException)
-            {
-                return 0;
-            }
-            catch (IOException)
-            {
-                return 0;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return 0;
-            }
         }
 
         private static string LeafName(string directory)

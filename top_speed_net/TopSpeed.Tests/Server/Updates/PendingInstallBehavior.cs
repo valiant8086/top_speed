@@ -1,5 +1,10 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentAssertions;
 using TopSpeed.Server.Logging;
 using TopSpeed.Server.Network;
@@ -27,9 +32,9 @@ namespace TopSpeed.Tests.Server.Updates
             return folder;
         }
 
-        private static ServerUpdateScheduler NewScheduler(StartupUpdateMode mode)
+        private static ServerUpdateScheduler NewScheduler(StartupUpdateMode mode, Logger? withLogger = null)
         {
-            var logger = new Logger(LogLevel.None, null, writeToConsole: false);
+            var logger = withLogger ?? new Logger(LogLevel.None, null, writeToConsole: false);
             return new ServerUpdateScheduler(
                 new RaceServer(new RaceServerConfig(), logger),
                 new ServerUpdateRunner(ServerUpdateConfig.Default, logger),
@@ -165,6 +170,124 @@ namespace TopSpeed.Tests.Server.Updates
             scheduler.ApplyCheckResult(Available("2026.8.9.4"), interactive: false);
 
             scheduler.GetStatus().State.Should().Be(UpdateSchedulerState.Idle);
+        }
+
+        [Fact]
+        public void A_failed_check_before_an_install_waits_before_asking_again()
+        {
+            // The server is empty and stays that way, and the player count is looked at every few
+            // seconds, so without a pause of its own a server with no way out to the internet
+            // asked, failed and logged a warning at each of those looks.
+            using var site = new RefusingSite();
+            var scheduler = WithApprovedInstall(StartupUpdateMode.Notify, "2026.8.9.4");
+            scheduler.UseUpdater(site.NewUpdater());
+
+            scheduler.Tick();
+            scheduler.Tick();
+            scheduler.Tick();
+
+            site.TimesAsked.Should().Be(1);
+            scheduler.GetStatus().State.Should().Be(UpdateSchedulerState.PendingInstall);
+        }
+
+        [Fact]
+        public void Changing_the_architecture_changes_what_the_scheduler_installs()
+        {
+            // It used to keep looking for the old one until the server was restarted.
+            using var before = new RefusingSite();
+            using var after = new RefusingSite();
+            var scheduler = WithApprovedInstall(StartupUpdateMode.Notify, "2026.8.9.4");
+            scheduler.UseUpdater(before.NewUpdater());
+
+            scheduler.UseUpdater(after.NewUpdater());
+            scheduler.Tick();
+
+            before.TimesAsked.Should().Be(0);
+            after.TimesAsked.Should().Be(1);
+        }
+
+        [Fact]
+        public void An_offer_for_the_old_architecture_does_not_outlive_it()
+        {
+            using var site = new RefusingSite();
+            var scheduler = NewScheduler(StartupUpdateMode.Notify);
+            scheduler.ApplyCheckResult(Available("2026.8.9.4"), interactive: true);
+
+            scheduler.UseUpdater(site.NewUpdater());
+
+            scheduler.GetStatus().State.Should().Be(UpdateSchedulerState.Idle);
+        }
+
+        [Fact]
+        public void An_approval_that_is_dropped_is_said_to_be()
+        {
+            var log = Path.Combine(NewFolder(), "log.txt");
+            using (var logger = new Logger(LogLevel.Info, log, writeToConsole: false))
+            {
+                var scheduler = NewScheduler(StartupUpdateMode.Notify, logger);
+                scheduler.ApplyCheckResult(Available("2026.8.9.4"), interactive: true);
+                scheduler.TryApproveOffered(connectedPlayers: 1, out _, out _);
+
+                // The daily check, which comes round whether or not anybody has left.
+                var upToDate = new ServerUpdateCheckResult { Outcome = ServerUpdateCheckOutcome.UpToDate };
+                scheduler.ApplyCheckResult(upToDate, interactive: false);
+
+                // And the day after, when there is nothing left to say it about.
+                scheduler.ApplyCheckResult(upToDate, interactive: false);
+            }
+
+            File.ReadAllLines(log).Should().ContainSingle(line => line.Contains("no longer offered"));
+        }
+
+        /// <summary>Somewhere to look for updates that hangs up on whoever asks, and counts them.</summary>
+        private sealed class RefusingSite : IDisposable
+        {
+            private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
+            private int _timesAsked;
+
+            public RefusingSite()
+            {
+                _listener.Start();
+                _ = AnswerAsync();
+            }
+
+            public int TimesAsked => Volatile.Read(ref _timesAsked);
+
+            public ServerUpdateRunner NewUpdater()
+            {
+                var address = "http://" + _listener.LocalEndpoint + "/";
+                return new ServerUpdateRunner(
+                    new ServerUpdateConfig(address, address, "{runtime}-{version}.zip", "win-x64", "TopSpeedUpdater", "TopSpeed.Server"),
+                    new Logger(LogLevel.None, null, writeToConsole: false));
+            }
+
+            public void Dispose()
+            {
+                _listener.Stop();
+            }
+
+            private async Task AnswerAsync()
+            {
+                try
+                {
+                    while (true)
+                    {
+                        using var client = await _listener.AcceptTcpClientAsync();
+                        Interlocked.Increment(ref _timesAsked);
+
+                        var asked = new byte[4096];
+                        _ = await client.GetStream().ReadAsync(asked);
+                        await client.GetStream().WriteAsync(
+                            Encoding.ASCII.GetBytes("HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                    }
+                }
+                catch (SocketException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 }

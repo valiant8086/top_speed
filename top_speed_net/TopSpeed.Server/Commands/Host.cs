@@ -54,7 +54,7 @@ namespace TopSpeed.Server.Commands
                 new CommandDefinition("players", LocalizationService.Mark("List connected players and protocol versions."), ExecutePlayers),
                 new CommandDefinition("version", LocalizationService.Mark("Display server and protocol versions."), ExecuteVersion),
                 new CommandDefinition("update", LocalizationService.Mark("Check for server updates. Add --force to stop waiting and act now."), ExecuteUpdate),
-                new CommandDefinition("service", LocalizationService.Mark("Install or control this server as a system service. Add install, uninstall, start, stop, restart or status to skip the menu."), ExecuteService),
+                new CommandDefinition("service", LocalizationService.Mark("Install or control this server as a system service. To skip the menu, add one of these words: {0}."), ExecuteService, string.Join(", ", Service.ServiceConsole.Verbs)),
                 new CommandDefinition("shutdown", LocalizationService.Mark("Shutdown the server."), ExecuteShutdown)
             });
             _featureOptionsMenu = CreateFeatureOptionsMenu();
@@ -67,10 +67,8 @@ namespace TopSpeed.Server.Commands
             // The loop now runs even with no console. A server under a service manager has no
             // standard input, but somebody may attach to it later, and the loop is what serves
             // them when they do; it simply waits until a session exists.
-            if (IsInputAvailable())
-                ConsoleSink.WriteLine(LocalizationService.Mark("Server command interface ready. Type \"help\" to get the list of commands."));
-            else
-                _logger.Info(LocalizationService.Mark("No console is attached. Server commands are available by attaching to this server."));
+            // The line below is said either way, since whoever attaches is shown it too.
+            ConsoleSink.WriteLine(LocalizationService.Mark("Server command interface ready. Type \"help\" to get the list of commands."));
             _thread = new Thread(RunLoop)
             {
                 IsBackground = true,
@@ -129,7 +127,7 @@ namespace TopSpeed.Server.Commands
             {
                 var command = commands[i];
                 ConsoleSink.WriteLine(
-                    "\"" + command.Name + "\": " + LocalizationService.Translate(command.Description));
+                    "\"" + command.Name + "\": " + command.Describe());
             }
         }
 
@@ -188,11 +186,7 @@ namespace TopSpeed.Server.Commands
             var status = _scheduler.GetStatus();
             if (status.State == UpdateSchedulerState.PendingInstall)
             {
-                var players = _server.GetPlayersSnapshot().Length;
-                ConsoleSink.WriteLineFormat(
-                    LocalizationService.Mark("Update {0} is scheduled and will install once the {1} connected players disconnect. Type \"update --force\" to install it now."),
-                    status.VersionText,
-                    players);
+                DescribeScheduledInstall(status.VersionText, _server.GetPlayersSnapshot().Length);
                 return;
             }
 
@@ -232,10 +226,25 @@ namespace TopSpeed.Server.Commands
                 return;
             }
 
+            DescribeScheduledInstall(approved.VersionText, connected);
+        }
+
+        private static void DescribeScheduledInstall(string versionText, int connected)
+        {
+            if (connected > 0)
+            {
+                ConsoleSink.WriteLineFormat(
+                    LocalizationService.Mark("Update {0} is scheduled and will install once no players are connected. Players connected: {1}. Type \"update --force\" to install it now."),
+                    versionText,
+                    connected);
+                return;
+            }
+
+            // Nobody is in the way, so what it is waiting for is the next try after one that
+            // failed, or the few seconds before an empty server is noticed.
             ConsoleSink.WriteLineFormat(
-                LocalizationService.Mark("Update {0} is scheduled and will install once the {1} connected players disconnect. Type \"update --force\" to install it now."),
-                approved.VersionText,
-                connected);
+                LocalizationService.Mark("Update {0} is scheduled and will be tried again within the hour. Type \"update --force\" to install it now."),
+                versionText);
         }
 
         private void ExecuteForcedUpdate()
@@ -249,14 +258,22 @@ namespace TopSpeed.Server.Commands
                     return;
                 }
 
-                ConsoleSink.WriteLine(LocalizationService.Mark("Installing the update now. Connected players will be disconnected."));
-                _scheduler.InstallNow(installNow);
+                InstallForced(installNow);
                 return;
             }
 
             // Nothing found yet, so forcing means find it and then keep going. Every stage this
             // would otherwise stop at is a stage --force is defined as not stopping at.
             RunCheck(installImmediately: true);
+        }
+
+        private void InstallForced(ServerUpdateInfo update)
+        {
+            // Said only when it is true. On an empty server it reads as though somebody is on.
+            if (_server.GetPlayersSnapshot().Length > 0)
+                ConsoleSink.WriteLine(LocalizationService.Mark("Installing the update now. Connected players will be disconnected."));
+
+            _scheduler.InstallNow(update);
         }
 
         /// <summary>
@@ -311,17 +328,14 @@ namespace TopSpeed.Server.Commands
             if (installImmediately)
             {
                 if (_scheduler.TryForceNow(out var readyNow) && readyNow != null)
-                {
-                    ConsoleSink.WriteLine(LocalizationService.Mark("Installing the update now. Connected players will be disconnected."));
-                    _scheduler.InstallNow(readyNow);
-                }
+                    InstallForced(readyNow);
 
                 return;
             }
 
             // Last, after the changes, because it is the part worth remembering and the changes
             // can run to a screenful before it.
-            ConsoleSink.WriteLine(LocalizationService.Mark("To update once no players are connected, type update. To update immediately, type update --force."));
+            ConsoleSink.WriteLine(LocalizationService.Mark("To update once no players are connected, type \"update\". To update immediately, type \"update --force\"."));
         }
 
         private void ExecuteOptions()
@@ -512,6 +526,7 @@ namespace TopSpeed.Server.Commands
             _settings.UpdateRuntimeAssetTag = selected.ShortName;
             SaveSettings();
             _updater = new ServerUpdateRunner(ServerUpdateConfig.Create(_settings.UpdateRuntimeAssetTag), _logger);
+            _scheduler.UseUpdater(_updater);
 
             if (changed)
             {
@@ -788,11 +803,6 @@ namespace TopSpeed.Server.Commands
             return string.IsNullOrWhiteSpace(motd)
                 ? LocalizationService.Translate(LocalizationService.Mark("(empty)"))
                 : motd;
-        }
-
-        private static bool IsInputAvailable()
-        {
-            return ConsoleCommandSession.IsInputAvailable();
         }
 
         private static string BuildOptionLine(string labelMessageId, string value)

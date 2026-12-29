@@ -45,25 +45,32 @@ namespace TopSpeed.Server.Service
     /// </summary>
     internal sealed class ServiceActionResult
     {
-        private ServiceActionResult(bool succeeded, string message, bool needsElevation)
+        private ServiceActionResult(int exitCode, string message, bool needsElevation)
         {
-            Succeeded = succeeded;
+            ExitCode = exitCode;
             Message = message ?? string.Empty;
             NeedsElevation = needsElevation;
         }
 
-        public bool Succeeded { get; }
+        public bool Succeeded => ExitCode == 0;
+
+        /// <summary>
+        /// What a process that did nothing but this should end with: zero for done, and one for
+        /// a failure with nothing more to say about it. Anything else says which failure it was,
+        /// for the copy of the program that started this one and cannot see what it printed.
+        /// </summary>
+        public int ExitCode { get; }
 
         public string Message { get; }
 
         /// <summary>The action is possible but this process is not allowed to do it.</summary>
         public bool NeedsElevation { get; }
 
-        public static ServiceActionResult Ok(string message) => new ServiceActionResult(true, message, false);
+        public static ServiceActionResult Ok(string message) => new ServiceActionResult(0, message, false);
 
-        public static ServiceActionResult Failed(string message) => new ServiceActionResult(false, message, false);
+        public static ServiceActionResult Failed(string message, int exitCode = 1) => new ServiceActionResult(exitCode, message, false);
 
-        public static ServiceActionResult RequiresElevation(string message) => new ServiceActionResult(false, message, true);
+        public static ServiceActionResult RequiresElevation() => new ServiceActionResult(1, string.Empty, true);
     }
 
     /// <summary>
